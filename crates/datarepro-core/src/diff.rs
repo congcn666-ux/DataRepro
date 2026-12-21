@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::assertions::{compare_canonical_values, FieldComparisonOutcome};
-use crate::canonical::CanonicalValue;
+use crate::canonical::{CanonicalValue, CompositeKey};
 use crate::lifecycle::RunOutcome;
 use crate::rules::{AllowedChangeRule, CompiledContract};
 
@@ -129,6 +129,10 @@ pub struct DiffItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub right_value: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left_canonical_value: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub right_canonical_value: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub matched_rule_id: Option<String>,
     pub detail: String,
 }
@@ -152,6 +156,7 @@ pub struct DiffSummary {
     pub allowed_change_fields: u64,
     pub tolerance_passed_fields: u64,
     pub ignored_field_count: u64,
+    pub ignored_field_comparisons: u64,
     pub left_blocking_assertion_failures: u64,
     pub right_blocking_assertion_failures: u64,
 }
@@ -248,6 +253,8 @@ where
             right_ordinals: vec![],
             left_value: None,
             right_value: None,
+            left_canonical_value: None,
+            right_canonical_value: None,
             matched_rule_id: None,
             detail: inv.error.clone(),
         })?;
@@ -265,6 +272,8 @@ where
             right_ordinals: vec![inv.ordinal],
             left_value: None,
             right_value: None,
+            left_canonical_value: None,
+            right_canonical_value: None,
             matched_rule_id: None,
             detail: inv.error.clone(),
         })?;
@@ -301,6 +310,8 @@ where
                         right_ordinals: vec![],
                         left_value: None,
                         right_value: None,
+                        left_canonical_value: None,
+                        right_canonical_value: None,
                         matched_rule_id: None,
                         detail: format!("左侧存在 {} 条重复键记录，移入歧义区", l.records.len()),
                     })?;
@@ -316,6 +327,8 @@ where
                         right_ordinals: vec![],
                         left_value: None,
                         right_value: None,
+                        left_canonical_value: None,
+                        right_canonical_value: None,
                         matched_rule_id: None,
                         detail: "仅基准侧存在该业务键，待测侧缺失".to_string(),
                     })?;
@@ -340,6 +353,8 @@ where
                         right_ordinals: right_ords,
                         left_value: None,
                         right_value: None,
+                        left_canonical_value: None,
+                        right_canonical_value: None,
                         matched_rule_id: None,
                         detail: format!("右侧存在 {} 条重复键记录，移入歧义区", r.records.len()),
                     })?;
@@ -355,6 +370,8 @@ where
                         right_ordinals: right_ords,
                         left_value: None,
                         right_value: None,
+                        left_canonical_value: None,
+                        right_canonical_value: None,
                         matched_rule_id: None,
                         detail: "仅待测侧存在该业务键（新增）".to_string(),
                     })?;
@@ -385,6 +402,8 @@ where
                         right_ordinals: right_ords,
                         left_value: None,
                         right_value: None,
+                        left_canonical_value: None,
+                        right_canonical_value: None,
                         matched_rule_id: None,
                         detail: format!(
                             "同一业务键左侧 {} 条、右侧 {} 条，整组移入歧义区不自动配对",
@@ -429,6 +448,7 @@ where
 
     for (field_name, spec) in &compiled.field_index {
         if compiled.ignored_set.contains(field_name) {
+            summary.ignored_field_comparisons += 1;
             continue;
         }
         let lval = left
@@ -454,12 +474,12 @@ where
                     .raw_fields
                     .get(field_name)
                     .cloned()
-                    .unwrap_or(left_value);
+                    .unwrap_or_else(|| left_value.clone());
                 let raw_r = right
                     .raw_fields
                     .get(field_name)
                     .cloned()
-                    .unwrap_or(right_value);
+                    .unwrap_or_else(|| right_value.clone());
 
                 if let Some(rule) = find_matching_allowed_rule(
                     &compiled.contract.allowed_changes,
@@ -478,6 +498,8 @@ where
                         right_ordinals: vec![right.ordinal],
                         left_value: Some(raw_l),
                         right_value: Some(raw_r),
+                        left_canonical_value: Some(left_value),
+                        right_canonical_value: Some(right_value),
                         matched_rule_id: Some(rule.rule_id.clone()),
                         detail: format!(
                             "命中允许变化规则 `{}`（修订 {}）：{}",
@@ -500,6 +522,8 @@ where
                         right_ordinals: vec![right.ordinal],
                         left_value: Some(raw_l),
                         right_value: Some(raw_r),
+                        left_canonical_value: Some(left_value),
+                        right_canonical_value: Some(right_value),
                         matched_rule_id: None,
                         detail: format!("字段 `{field_name}` 存在未批准差异{diff_hint}"),
                     })?;
@@ -524,13 +548,27 @@ fn find_matching_allowed_rule<'a>(
     field: &str,
     key_token: &str,
 ) -> Option<&'a AllowedChangeRule> {
+    let decoded = CompositeKey::decode_component_values(key_token);
     rules.iter().find(|r| {
         if r.field != field {
             return false;
         }
         match r.key_scope.as_deref() {
             None | Some("") => true,
-            Some(scope) => key_token == scope || key_token.contains(scope),
+            Some(scope) => {
+                if key_token == scope {
+                    return true;
+                }
+                if let Some(parts) = &decoded {
+                    if parts.len() == 1 && parts[0] == scope {
+                        return true;
+                    }
+                    if parts.join("|") == scope {
+                        return true;
+                    }
+                }
+                false
+            }
         }
     })
 }
