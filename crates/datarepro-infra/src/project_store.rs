@@ -11,12 +11,15 @@ use std::path::{Path, PathBuf};
 
 use chrono::Utc;
 use datarepro_core::project::{
-    ProjectMeta, ProjectMode, RetentionPolicy, RunSummaryRecord, CURRENT_PROJECT_SCHEMA_VERSION,
+    ClonedRunDraft, FrozenRunSpec, InputRecord, ProfileDraft, ProfileRevision, ProjectMeta,
+    ProjectMode, RetentionPolicy, RunSummaryRecord, CURRENT_PROJECT_SCHEMA_VERSION,
 };
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use uuid::Uuid;
+
+use crate::hash::{sha256_file_prefixed, sha256_prefixed};
 
 pub const PROJECT_DB_FILENAME: &str = "project.sqlite";
 pub const PROJECT_MARKER_FILENAME: &str = ".datarepro-project.json";
@@ -41,6 +44,12 @@ pub enum ProjectStoreError {
         backup_path: PathBuf,
         reason: String,
     },
+    #[error("记录不存在: {0}")]
+    NotFound(String),
+    #[error("输入文件内容摘要不匹配（期望 {expected}，实际 {actual}），禁止复用异内容同名文件")]
+    InputDigestMismatch { expected: String, actual: String },
+    #[error("输入文件不可用或已过期，请先重新选择并核验字节摘要: {0}")]
+    InputUnavailable(String),
     #[error("I/O 错误: {0}")]
     Io(#[from] std::io::Error),
     #[error("SQLite 错误: {0}")]
@@ -450,6 +459,454 @@ impl ProjectStore {
         )?;
 
         Ok(backup_path)
+    }
+
+    // ==================== D1-02: 草稿、冻结修订、输入重核、复制运行与归档 ====================
+
+    /// 创建或更新一个可编辑的配置草稿（记录编辑原因与来源基准修订）。
+    pub fn save_profile_draft(
+        &self,
+        draft_id: Option<&str>,
+        name: &str,
+        base_profile_id: Option<&str>,
+        base_revision: Option<u32>,
+        config_json: &str,
+        edit_reason: &str,
+    ) -> Result<ProfileDraft, ProjectStoreError> {
+        if name.trim().is_empty() {
+            return Err(ProjectStoreError::CorruptedMetadata(
+                "配置名称不能为空".to_string(),
+            ));
+        }
+        // 确认草稿配置是合法 JSON
+        let _: serde_json::Value = serde_json::from_str(config_json)?;
+        let meta = self.meta()?;
+        let id = draft_id
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("dft_{}", Uuid::new_v4().simple()));
+        let now = Utc::now().to_rfc3339();
+
+        self.conn.execute(
+            "INSERT INTO profile_drafts (draft_id, project_id, name, base_profile_id, base_revision, config_json, edit_reason, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT(draft_id) DO UPDATE SET
+               name = excluded.name,
+               base_profile_id = excluded.base_profile_id,
+               base_revision = excluded.base_revision,
+               config_json = excluded.config_json,
+               edit_reason = excluded.edit_reason,
+               updated_at = excluded.updated_at",
+            params![
+                id,
+                meta.project_id,
+                name.trim(),
+                base_profile_id,
+                base_revision,
+                config_json,
+                edit_reason,
+                now
+            ],
+        )?;
+
+        self.get_profile_draft(&id)
+    }
+
+    /// 读取指定草稿。
+    pub fn get_profile_draft(&self, draft_id: &str) -> Result<ProfileDraft, ProjectStoreError> {
+        self.conn
+            .query_row(
+                "SELECT draft_id, project_id, name, base_profile_id, base_revision, config_json, edit_reason, updated_at
+                 FROM profile_drafts WHERE draft_id = ?1",
+                params![draft_id],
+                |r| {
+                    Ok(ProfileDraft {
+                        draft_id: r.get(0)?,
+                        project_id: r.get(1)?,
+                        name: r.get(2)?,
+                        base_profile_id: r.get(3)?,
+                        base_revision: r.get(4)?,
+                        config_json: r.get(5)?,
+                        edit_reason: r.get(6)?,
+                        updated_at: r.get(7)?,
+                    })
+                },
+            )
+            .optional()?
+            .ok_or_else(|| ProjectStoreError::NotFound(format!("草稿 {draft_id}")))
+    }
+
+    /// 将草稿冻结为不可变修订。
+    ///
+    /// - 若草稿指定了 `base_profile_id`（或传入 `target_profile_id`），在该逻辑配置下递增修订号；
+    /// - 否则分配新的 `profile_id` 并创建修订 1；
+    /// - 已冻结修订不可原地修改。
+    pub fn freeze_profile_revision(
+        &mut self,
+        draft_id: &str,
+        target_profile_id: Option<&str>,
+    ) -> Result<ProfileRevision, ProjectStoreError> {
+        let draft = self.get_profile_draft(draft_id)?;
+        // 规范化 JSON 字节后再算摘要，避免空白差异导致虚假修订变化
+        let canonical_val: serde_json::Value = serde_json::from_str(&draft.config_json)?;
+        let canonical_json = serde_json::to_string(&canonical_val)?;
+        let digest = sha256_prefixed(canonical_json.as_bytes());
+
+        let profile_id = target_profile_id
+            .map(str::to_string)
+            .or(draft.base_profile_id.clone())
+            .unwrap_or_else(|| format!("prf_{}", Uuid::new_v4().simple()));
+
+        let tx = self.conn.transaction()?;
+        let max_rev: Option<u32> = tx.query_row(
+            "SELECT MAX(revision) FROM profile_revisions WHERE profile_id = ?1",
+            params![profile_id],
+            |r| r.get(0),
+        )?;
+        let next_rev = max_rev.unwrap_or(0) + 1;
+        let now = Utc::now().to_rfc3339();
+
+        tx.execute(
+            "INSERT INTO profile_revisions (profile_id, revision, project_id, name, config_json, digest, edit_reason, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                profile_id,
+                next_rev,
+                draft.project_id,
+                draft.name,
+                canonical_json,
+                digest,
+                draft.edit_reason,
+                now
+            ],
+        )?;
+        tx.commit()?;
+
+        self.get_profile_revision(&profile_id, next_rev)
+    }
+
+    /// 精确读取某逻辑配置的指定不可变修订。
+    pub fn get_profile_revision(
+        &self,
+        profile_id: &str,
+        revision: u32,
+    ) -> Result<ProfileRevision, ProjectStoreError> {
+        self.conn
+            .query_row(
+                "SELECT profile_id, revision, project_id, name, config_json, digest, edit_reason, created_at
+                 FROM profile_revisions WHERE profile_id = ?1 AND revision = ?2",
+                params![profile_id, revision],
+                |r| {
+                    Ok(ProfileRevision {
+                        profile_id: r.get(0)?,
+                        revision: r.get(1)?,
+                        project_id: r.get(2)?,
+                        name: r.get(3)?,
+                        config_json: r.get(4)?,
+                        digest: r.get(5)?,
+                        edit_reason: r.get(6)?,
+                        created_at: r.get(7)?,
+                    })
+                },
+            )
+            .optional()?
+            .ok_or_else(|| {
+                ProjectStoreError::NotFound(format!("配置修订 {profile_id}@r{revision}"))
+            })
+    }
+
+    /// 登记输入文件并复制受控只读副本到项目 `inputs/` 目录，绑定 SHA-256 摘要。
+    pub fn register_input_file(
+        &self,
+        source_path: &Path,
+        media_type: &str,
+        sheet_name: Option<&str>,
+        encoding: Option<&str>,
+    ) -> Result<InputRecord, ProjectStoreError> {
+        let meta = self.meta()?;
+        let original_name = source_path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .ok_or_else(|| ProjectStoreError::NotFound(source_path.display().to_string()))?;
+
+        let digest =
+            sha256_file_prefixed(source_path).map_err(ProjectStoreError::CorruptedMetadata)?;
+        let size_bytes = fs::metadata(source_path)?.len();
+        let input_id = format!("inp_{}", Uuid::new_v4().simple());
+        let relative_path = format!("inputs/{input_id}_{original_name}");
+        let dest_path = self.root.join(&relative_path);
+        fs::copy(source_path, &dest_path)?;
+
+        // 复制后二次核对摘要防止读取期间源文件被篡改
+        let copied_digest =
+            sha256_file_prefixed(&dest_path).map_err(ProjectStoreError::CorruptedMetadata)?;
+        if copied_digest != digest {
+            let _ = fs::remove_file(&dest_path);
+            return Err(ProjectStoreError::InputDigestMismatch {
+                expected: digest,
+                actual: copied_digest,
+            });
+        }
+
+        let now = Utc::now().to_rfc3339();
+        self.conn.execute(
+            "INSERT INTO inputs (input_id, project_id, original_name, digest, size_bytes, media_type, sheet_name, encoding, relative_path, available, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 1, ?10)",
+            params![
+                input_id,
+                meta.project_id,
+                original_name,
+                digest,
+                size_bytes as i64,
+                media_type,
+                sheet_name,
+                encoding,
+                relative_path,
+                now
+            ],
+        )?;
+
+        self.get_input(&input_id)
+    }
+
+    /// 读取输入记录。
+    pub fn get_input(&self, input_id: &str) -> Result<InputRecord, ProjectStoreError> {
+        self.conn
+            .query_row(
+                "SELECT input_id, project_id, original_name, digest, size_bytes, media_type, sheet_name, encoding, relative_path, available, created_at
+                 FROM inputs WHERE input_id = ?1",
+                params![input_id],
+                |r| {
+                    Ok(InputRecord {
+                        input_id: r.get(0)?,
+                        project_id: r.get(1)?,
+                        original_name: r.get(2)?,
+                        digest: r.get(3)?,
+                        size_bytes: r.get::<_, i64>(4)? as u64,
+                        media_type: r.get(5)?,
+                        sheet_name: r.get(6)?,
+                        encoding: r.get(7)?,
+                        relative_path: r.get(8)?,
+                        available: r.get::<_, i64>(9)? != 0,
+                        created_at: r.get(10)?,
+                    })
+                },
+            )
+            .optional()?
+            .ok_or_else(|| ProjectStoreError::NotFound(format!("输入 {input_id}")))
+    }
+
+    /// 将输入副本标记为过期并移除工作副本（用于模拟保留期到期或手动清理）。
+    pub fn expire_input(&self, input_id: &str) -> Result<(), ProjectStoreError> {
+        let rec = self.get_input(input_id)?;
+        let copy_path = self.root.join(&rec.relative_path);
+        if copy_path.exists() {
+            fs::remove_file(&copy_path)?;
+        }
+        self.conn.execute(
+            "UPDATE inputs SET available = 0 WHERE input_id = ?1",
+            params![input_id],
+        )?;
+        Ok(())
+    }
+
+    /// 对过期输入重新选择原件并强制核对字节摘要；内容不同的同名文件直接拒绝复用。
+    pub fn reverify_expired_input(
+        &self,
+        input_id: &str,
+        candidate_source: &Path,
+    ) -> Result<InputRecord, ProjectStoreError> {
+        let rec = self.get_input(input_id)?;
+        let actual_digest =
+            sha256_file_prefixed(candidate_source).map_err(ProjectStoreError::CorruptedMetadata)?;
+        if actual_digest != rec.digest {
+            return Err(ProjectStoreError::InputDigestMismatch {
+                expected: rec.digest,
+                actual: actual_digest,
+            });
+        }
+        let dest = self.root.join(&rec.relative_path);
+        fs::copy(candidate_source, &dest)?;
+        self.conn.execute(
+            "UPDATE inputs SET available = 1 WHERE input_id = ?1",
+            params![input_id],
+        )?;
+        self.get_input(input_id)
+    }
+
+    /// 创建一次冻结的运行记录，绑定不可变配置修订、输入引用、种子摘要与版本标签。
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_frozen_run(
+        &self,
+        parent_run_id: Option<&str>,
+        mode: ProjectMode,
+        profile_id: &str,
+        profile_revision: u32,
+        input_ids: &[String],
+        seed_digest: Option<&str>,
+        baseline_label: &str,
+        candidate_label: &str,
+    ) -> Result<FrozenRunSpec, ProjectStoreError> {
+        let meta = self.meta()?;
+        let rev = self.get_profile_revision(profile_id, profile_revision)?;
+
+        for iid in input_ids {
+            let inp = self.get_input(iid)?;
+            if !inp.available || !self.root.join(&inp.relative_path).exists() {
+                return Err(ProjectStoreError::InputUnavailable(iid.clone()));
+            }
+        }
+
+        if let Some(pid) = parent_run_id {
+            let _ = self.get_frozen_run(pid)?;
+        }
+
+        let run_id = format!("run_{}", Uuid::new_v4().simple());
+        let now = Utc::now().to_rfc3339();
+        let inputs_json = serde_json::to_string(input_ids)?;
+
+        self.conn.execute(
+            "INSERT INTO runs (
+                run_id, project_id, parent_run_id, mode,
+                profile_id, profile_revision, profile_digest,
+                input_refs_json, seed_digest, baseline_label, candidate_label,
+                status, outcome, archived, created_at, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'queued', 'not_executed', 0, ?12, ?12)",
+            params![
+                run_id,
+                meta.project_id,
+                parent_run_id,
+                mode.as_str(),
+                rev.profile_id,
+                rev.revision,
+                rev.digest,
+                inputs_json,
+                seed_digest,
+                baseline_label,
+                candidate_label,
+                now
+            ],
+        )?;
+
+        self.get_frozen_run(&run_id)
+    }
+
+    /// 读取一次冻结运行的完整记录（含其冻结的配置修订与输入引用）。
+    pub fn get_frozen_run(&self, run_id: &str) -> Result<FrozenRunSpec, ProjectStoreError> {
+        let row = self
+            .conn
+            .query_row(
+                "SELECT run_id, project_id, parent_run_id, mode,
+                        profile_id, profile_revision, profile_digest,
+                        input_refs_json, seed_digest, baseline_label, candidate_label,
+                        status, outcome, archived, created_at
+                 FROM runs WHERE run_id = ?1",
+                params![run_id],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, Option<String>>(2)?,
+                        r.get::<_, String>(3)?,
+                        r.get::<_, Option<String>>(4)?,
+                        r.get::<_, Option<u32>>(5)?,
+                        r.get::<_, Option<String>>(6)?,
+                        r.get::<_, Option<String>>(7)?,
+                        r.get::<_, Option<String>>(8)?,
+                        r.get::<_, Option<String>>(9)?,
+                        r.get::<_, Option<String>>(10)?,
+                        r.get::<_, String>(11)?,
+                        r.get::<_, String>(12)?,
+                        r.get::<_, i64>(13)? != 0,
+                        r.get::<_, String>(14)?,
+                    ))
+                },
+            )
+            .optional()?
+            .ok_or_else(|| ProjectStoreError::NotFound(format!("运行 {run_id}")))?;
+
+        let input_ids: Vec<String> = match row.7 {
+            Some(ref s) if !s.is_empty() => serde_json::from_str(s)?,
+            _ => Vec::new(),
+        };
+
+        Ok(FrozenRunSpec {
+            run_id: row.0,
+            project_id: row.1,
+            parent_run_id: row.2,
+            mode: ProjectMode::parse(&row.3).map_err(ProjectStoreError::CorruptedMetadata)?,
+            profile_id: row.4.unwrap_or_default(),
+            profile_revision: row.5.unwrap_or(0),
+            profile_digest: row.6.unwrap_or_default(),
+            input_ids,
+            seed_digest: row.8,
+            baseline_label: row.9.unwrap_or_default(),
+            candidate_label: row.10.unwrap_or_default(),
+            status: row.11,
+            outcome: row.12,
+            archived: row.13,
+            created_at: row.14,
+        })
+    }
+
+    /// 复制历史运行得到独立草稿，并检查引用的原件是否过期。
+    pub fn clone_run_to_draft(
+        &self,
+        source_run_id: &str,
+        edit_reason: &str,
+    ) -> Result<ClonedRunDraft, ProjectStoreError> {
+        let run = self.get_frozen_run(source_run_id)?;
+        let rev = self.get_profile_revision(&run.profile_id, run.profile_revision)?;
+
+        let mut reusable = Vec::new();
+        let mut expired = Vec::new();
+        for iid in &run.input_ids {
+            let inp = self.get_input(iid)?;
+            if inp.available && self.root.join(&inp.relative_path).exists() {
+                reusable.push(iid.clone());
+            } else {
+                expired.push(iid.clone());
+            }
+        }
+
+        let draft = self.save_profile_draft(
+            None,
+            &rev.name,
+            Some(&rev.profile_id),
+            Some(rev.revision),
+            &rev.config_json,
+            edit_reason,
+        )?;
+
+        Ok(ClonedRunDraft {
+            draft,
+            source_run_id: run.run_id,
+            reusable_input_ids: reusable,
+            expired_input_ids: expired,
+        })
+    }
+
+    /// 归档运行（仅隐藏，不删除记录）。
+    pub fn archive_run(&self, run_id: &str) -> Result<(), ProjectStoreError> {
+        let affected = self.conn.execute(
+            "UPDATE runs SET archived = 1, updated_at = ?2 WHERE run_id = ?1",
+            params![run_id, Utc::now().to_rfc3339()],
+        )?;
+        if affected == 0 {
+            return Err(ProjectStoreError::NotFound(format!("运行 {run_id}")));
+        }
+        Ok(())
+    }
+
+    /// 恢复已归档的运行。
+    pub fn restore_run(&self, run_id: &str) -> Result<(), ProjectStoreError> {
+        let affected = self.conn.execute(
+            "UPDATE runs SET archived = 0, updated_at = ?2 WHERE run_id = ?1",
+            params![run_id, Utc::now().to_rfc3339()],
+        )?;
+        if affected == 0 {
+            return Err(ProjectStoreError::NotFound(format!("运行 {run_id}")));
+        }
+        Ok(())
     }
 }
 

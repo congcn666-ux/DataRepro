@@ -1,14 +1,14 @@
 # DataRepro · 接手现场
 
-**下一步**　[D1-01](docs/tasks/D1.md#d1-01) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D1-02 管理草稿、冻结修订与复制运行](docs/tasks/D1.md#d1-02)。
+**下一步**　[D1-02](docs/tasks/D1.md#d1-02) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D1-03 实现运行状态机与项目单写锁](docs/tasks/D1.md#d1-03)。
 
 | 核对项 | 最近一次已知现场 |
 |---|---|
-| 工作位置 | `main`（`D0` 全部、`D1-01` 已完成并合入），下一任务为 [D1-02](docs/tasks/D1.md#d1-02) |
-| 上次完成 | 完成 [D1-01](docs/tasks/records/D1-01.md)：引入 bundled `rusqlite`，实现项目索引创建/打开/隔离（F01-T01）、目录防覆盖与迁移前备份回滚 |
-| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（22 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
+| 工作位置 | `main`（`D0` 全部、`D1-01`、`D1-02` 已完成并合入），下一任务为 [D1-03](docs/tasks/D1.md#d1-03) |
+| 上次完成 | 完成 [D1-02](docs/tasks/records/D1-02.md)：实现草稿/不可变修订冻结、历史运行复制、归档恢复与过期原件摘要重核（F01-T02） |
+| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（24 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
 | 未完成或阻塞 | 无技术阻塞 |
-| 开工后的第一步 | 从 `main` 建 `feat/d1-02-revisions` 分支，实现草稿、不可变 Profile 修订冻结、复制历史运行、归档恢复及过期原件摘要重核（覆盖 F01-T02） |
+| 开工后的第一步 | 从 `main` 建 `feat/d1-03-lifecycle-lock` 分支，实现运行状态机（终态不可回写、区分业务结论）与跨连接项目单写锁及崩溃恢复（覆盖 F01-T03） |
 
 ## 换模型先核对
 
