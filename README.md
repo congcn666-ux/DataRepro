@@ -8,7 +8,7 @@
 
 ## 开发与接手入口
 
-按开发顺序查看 [86 项开发总清单](docs/tasks/progress.md)。首次从 [D0-01](docs/tasks/D0.md#d0-01) 开始。已有在途任务时先看 [单 Agent 接力与 Git 规则](docs/tasks/handoff.md) 和对应任务记录。按功能、验收样例或端到端编号查找任务，可使用 [验收追踪表](docs/tasks/coverage.md)。
+换模型时先读 [HANDOFF.md 接手现场](HANDOFF.md)。按开发顺序查看 [86 项开发总清单](docs/tasks/progress.md)。首次从 [D0-01](docs/tasks/D0.md#d0-01) 开始。已有在途任务时先看 [单 Agent 接力与 Git 规则](docs/tasks/handoff.md) 和对应任务记录。按功能、验收样例或端到端编号查找任务，可使用 [验收追踪表](docs/tasks/coverage.md)。
 
 ## 两分钟读懂项目
 

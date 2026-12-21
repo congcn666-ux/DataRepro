@@ -4,6 +4,8 @@
 
 ## 1. 恢复现场
 
+先读根目录 [HANDOFF.md](../../HANDOFF.md) 的最近检查点。该文件随分支变化。先用 git worktree list 和 git branch -avv 找到在途分支，避免只看 main 时重复开工。每次现场有变化时，更新任务、分支、证据链接、已验证边界与下一步，同本步提交推送。
+
 同一时间只推进一项工作。额度用尽时，下一模型继承已做的部分。当前 Agent 自行实现、验证、维护记录和发布进度。换模型不代表新任务，不再分配多人角色。
 
 1. 确认实际根目录。可用 `git rev-parse --show-toplevel`、`git remote -v`、`git status -sb`、`git branch -vv`、`git log -5 --oneline --decorate`。核对 origin 指向 congcn666-ux/DataRepro，注意登录账号可能不同。不要在旧的空目录另建仓库。
