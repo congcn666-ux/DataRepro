@@ -1,14 +1,14 @@
 # DataRepro · 接手现场
 
-**下一步**　[D1-09](docs/tasks/D1.md#d1-09) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D1-10 给出字段候选和业务键统计](docs/tasks/D1.md#d1-10)。
+**下一步**　[D1-10](docs/tasks/D1.md#d1-10) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D1-11 编译声明式比较契约](docs/tasks/D1.md#d1-11)。
 
 | 核对项 | 最近一次已知现场 |
 |---|---|
-| 工作位置 | `main`（`D0` 全部、`D1-01` 至 `D1-09` 已完成并合入），下一任务为 [D1-10](docs/tasks/D1.md#d1-10) |
-| 上次完成 | 完成 [D1-09](docs/tasks/records/D1-09.md)：实现 200 条采样预览与流式全量剖析、风险遮盖样例及内容/选项绑定缓存失效（F03-T01、F03-T03） |
-| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（47 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
+| 工作位置 | `main`（`D0` 全部、`D1-01` 至 `D1-10` 已完成并合入），下一任务为 [D1-11](docs/tasks/D1.md#d1-11) |
+| 上次完成 | 完成 [D1-10](docs/tasks/records/D1-10.md)：实现规范名/别名匹配、一对多冲突强制人工选择（F03-T02）与全量业务键唯一性/重复组统计 |
+| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（49 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
 | 未完成或阻塞 | 无技术阻塞 |
-| 开工后的第一步 | 从 `main` 建 `feat/d1-10-mapping-keys` 分支，实现规范名/别名精确匹配、一对多冲突强制人工确认、模糊候选建议及全量业务键重复组/无效键统计（覆盖 F03-T02） |
+| 开工后的第一步 | 从 `main` 建 `feat/d1-11-rules-compiler` 分支，实现声明式比较契约编译与配置冲突检查（忽略业务键阻断、重复映射、缺日期格式等，覆盖 F04-T03） |
 
 ## 换模型先核对
 
