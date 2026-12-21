@@ -1,0 +1,73 @@
+{
+  "fixture_id": "S1",
+  "description": "1,000 行商品表键冲突基准：文本货号 123（数据第 44 行）与 00123（数据第 799 行）在缺陷版 B 中被错误按整数解析导致覆盖",
+  "seed": 20261221,
+  "authored_independently": true,
+  "row_numbering_convention": "data_row 为 1-based 数据行号（不含表头），physical_row 为 1-based 物理行号（表头占第 1 行，故 physical_row = data_row + 1）",
+  "input_file": "tests/fixtures/synthetic/s1/s1_input.csv",
+  "output_a_file": "tests/fixtures/synthetic/s1/s1_output_a.csv",
+  "output_b_file": "tests/fixtures/synthetic/s1/s1_output_b.csv",
+  "business_key": ["sku"],
+  "ignored_fields": ["updated_at"],
+  "key_source_rows": [
+    {
+      "sku": "123",
+      "data_row": 44,
+      "physical_row": 45,
+      "product_name": "Item-123-Plain",
+      "qty": 10,
+      "unit_price": "12.50",
+      "amount": "125.00"
+    },
+    {
+      "sku": "00123",
+      "data_row": 799,
+      "physical_row": 800,
+      "product_name": "Item-00123-LeadingZero",
+      "qty": 25,
+      "unit_price": "19.80",
+      "amount": "495.00"
+    }
+  ],
+  "expected_counts": {
+    "input_data_rows": 1000,
+    "version_a_rows": 1000,
+    "version_b_rows": 999,
+    "identical_keys": 998,
+    "added_keys": 0,
+    "missing_keys": 1,
+    "modified_keys": 1,
+    "modified_fields_excluding_ignored": 4,
+    "ambiguous_groups": 0,
+    "invalid_key_rows": 0
+  },
+  "expected_missing_keys": ["00123"],
+  "expected_modified_keys": [
+    {
+      "sku": "123",
+      "changed_fields": {
+        "product_name": { "a": "Item-123-Plain", "b": "Item-00123-LeadingZero" },
+        "qty": { "a": "10", "b": "25" },
+        "unit_price": { "a": "12.50", "b": "19.80" },
+        "amount": { "a": "125.00", "b": "495.00" }
+      }
+    }
+  ],
+  "expected_combined_target": [
+    { "kind": "missing", "key": "00123" },
+    { "kind": "modified", "key": "123", "field": "amount", "a": "125.00", "b": "495.00" }
+  ],
+  "reversed_order_variant": {
+    "input_file": "tests/fixtures/synthetic/s1/s1_input_reversed_conflict.csv",
+    "output_a_file": "tests/fixtures/synthetic/s1/s1_rev_output_a.csv",
+    "output_b_file": "tests/fixtures/synthetic/s1/s1_rev_output_b.csv",
+    "row_44_sku": "00123",
+    "row_799_sku": "123",
+    "version_a_rows": 1000,
+    "version_b_rows": 999,
+    "identical_keys": 999,
+    "missing_keys": 1,
+    "modified_keys": 0,
+    "notes": "当 00123 在前、123 在后时，缺陷版 B 先把 00123 转为 123，随后第 799 行的 123 覆盖它，结果 123 的业务字段与 A 相同，仅 00123 缺失"
+  }
+}
