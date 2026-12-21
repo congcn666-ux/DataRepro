@@ -1,14 +1,14 @@
 # DataRepro · 接手现场
 
-**下一步**　[D0-03](docs/tasks/D0.md#d0-03) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D0-04 试验导入器能否独立重放](docs/tasks/D0.md#d0-04)。
+**下一步**　[D0-04](docs/tasks/D0.md#d0-04) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D0-05 确定接入范围和复现基线](docs/tasks/D0.md#d0-05) 完成 D0 阶段验收。
 
 | 核对项 | 最近一次已知现场 |
 |---|---|
-| 工作位置 | `main`（`D0-01` 至 `D0-03` 已完成并合入），下一任务为 [D0-04](docs/tasks/D0.md#d0-04) |
-| 上次完成 | 完成 [D0-03](docs/tasks/records/D0-03.md)：冻结 v1 协议契约（`datarepro_core::contract`、[docs/contracts/v1.md](docs/contracts/v1.md)）及正反例样例测试 |
-| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（17 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
-| 未完成或阻塞 | 无阻塞，无在途后台进程 |
-| 开工后的第一步 | 从 `main` 建 `feat/d0-04-replay-probe` 分支，用受控样例验证两份独立工作目录、相同种子与提交后导出的可重复性，并如实记录真实外部导入器状态 |
+| 工作位置 | `main`（`D0-01` 至 `D0-04` 已完成并合入），下一任务为 [D0-05](docs/tasks/D0.md#d0-05) |
+| 上次完成 | 完成 [D0-04](docs/tasks/records/D0-04.md)：建立纯 Rust 受控样例适配器 `datarepro-sample-adapter` 与独立目录重放测试，并明确真实数据离线比对边界 |
+| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（18 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
+| 未完成或阻塞 | 无技术阻塞；真实第三方业务导入器缺失已如实记录，不影响 D0-05 及 D1/D2 推进 |
+| 开工后的第一步 | 从 `main` 建 `feat/d0-05-baseline` 分支，汇总 D0 协议版本、样例摘要、可重放范围、未满足条件与重建步骤并完成 D0 阶段技术验收 |
 
 ## 换模型先核对
 

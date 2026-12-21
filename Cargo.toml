@@ -5,6 +5,7 @@ members = [
     "crates/datarepro-app",
     "crates/datarepro-infra",
     "crates/datarepro-cli",
+    "crates/datarepro-sample-adapter",
 ]
 
 [workspace.package]
@@ -17,6 +18,7 @@ repository = "https://github.com/congcn666-ux/DataRepro"
 [workspace.dependencies]
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+sha2 = "0.10"
 thiserror = "2.0"
 datarepro-core = { path = "crates/datarepro-core" }
 datarepro-app = { path = "crates/datarepro-app" }
