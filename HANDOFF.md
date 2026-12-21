@@ -1,14 +1,14 @@
 # DataRepro · 接手现场
 
-**下一步**　在用户要求开始开发后，先确认没有其他工作区已启动任务，再从 [D0-01 建立可复测的工程骨架](docs/tasks/D0.md#d0-01) 开始。
+**下一步**　在 `feat/d0-01-workspace` 完成含空格干净目录的 `cargo build --locked` 与 `cargo test --locked` 复测，补齐 [D0-01 记录](docs/tasks/records/D0-01.md) 并验收合入 `main`，随后进入 [D0-02](docs/tasks/D0.md#d0-02)。
 
 | 核对项 | 最近一次已知现场 |
 |---|---|
-| 工作位置 | 规划交接在 `main`。目前没有已领取的开发任务。换模型前先检查任务分支及其他工作区 |
-| 上次完成 | 已确定 [Rust + Tauri 2 方案](docs/02.md) 并拆分开发任务。架构基线为 `db8ee4c` |
-| 验证边界 | 已检查文档链接、任务顺序和用例映射。尚无产品代码，未运行 Cargo 构建或产品测试 |
-| 未完成或阻塞 | 本次没有在跑的开发命令。尚未创建 D0-01 任务记录，也没有需要恢复的产品改动 |
-| 开工后的第一步 | 在自己的任务分支按[记录模板](docs/tasks/records/TEMPLATE.md)建立记录，登记实际工具链和工作目录，再建立核心库与 CLI 的 Cargo workspace |
+| 工作位置 | 分支 `feat/d0-01-workspace`（基于 `fea9fe5`），任务 [D0-01](docs/tasks/D0.md#d0-01) |
+| 上次完成 | 已建立 4-crate Cargo workspace（`datarepro-core`/`app`/`infra`/`cli`）、`rust-toolchain.toml`、`Cargo.lock` 与 [开发说明](docs/dev.md) |
+| 验证边界 | 已在仓库目录通过 `cargo fmt --all -- --check`、`cargo build --locked`、`cargo test --locked`（7 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings`；尚未完成独立含空格干净目录整仓构建测试 |
+| 未完成或阻塞 | 无阻塞，无在途后台进程。待跑独立含空格目录复测并合入 `main` |
+| 开工后的第一步 | 导出当前分支快照到含空格临时目录执行 `cargo build --locked` 和 `cargo test --locked`，核验通过后勾选 D0-01 并合并到 `main` |
 
 ## 换模型先核对
 

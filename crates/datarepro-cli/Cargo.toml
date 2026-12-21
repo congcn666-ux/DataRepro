@@ -1,0 +1,16 @@
+[package]
+name = "datarepro-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "datarepro"
+path = "src/main.rs"
+
+[dependencies]
+datarepro-app.workspace = true
+datarepro-core.workspace = true
+datarepro-infra.workspace = true
+serde_json.workspace = true
