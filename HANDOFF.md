@@ -1,14 +1,14 @@
 # DataRepro · 接手现场
 
-**下一步**　[D0-02](docs/tasks/D0.md#d0-02) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D0-03 冻结首版接入与交付契约](docs/tasks/D0.md#d0-03)。
+**下一步**　[D0-03](docs/tasks/D0.md#d0-03) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D0-04 试验导入器能否独立重放](docs/tasks/D0.md#d0-04)。
 
 | 核对项 | 最近一次已知现场 |
 |---|---|
-| 工作位置 | `main`（`D0-01`、`D0-02` 已完成并合入），下一任务为 [D0-03](docs/tasks/D0.md#d0-03) |
-| 上次完成 | 完成 [D0-02](docs/tasks/records/D0-02.md)：建立纯 Rust 合成生成器、`tests/fixtures/synthetic/` 下的 S0/S1/S1-rev 样本及独立手工预期与校验测试 |
-| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（9 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
+| 工作位置 | `main`（`D0-01` 至 `D0-03` 已完成并合入），下一任务为 [D0-04](docs/tasks/D0.md#d0-04) |
+| 上次完成 | 完成 [D0-03](docs/tasks/records/D0-03.md)：冻结 v1 协议契约（`datarepro_core::contract`、[docs/contracts/v1.md](docs/contracts/v1.md)）及正反例样例测试 |
+| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（17 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
 | 未完成或阻塞 | 无阻塞，无在途后台进程 |
-| 开工后的第一步 | 从 `main` 建 `feat/d0-03-contracts` 分支，以 `docs/04.md` 为基准冻结适配器/交付/事件契约的 Serde 类型、独立领域校验及正反例测试 |
+| 开工后的第一步 | 从 `main` 建 `feat/d0-04-replay-probe` 分支，用受控样例验证两份独立工作目录、相同种子与提交后导出的可重复性，并如实记录真实外部导入器状态 |
 
 ## 换模型先核对
 

@@ -1,0 +1,16 @@
+{
+  "protocol": { "major": 1, "minor": 0 },
+  "source_kind": "committed_import",
+  "invocation_id": "inv-20261221-0001",
+  "build_id": "sample-importer-a@0.1.0+sha256:0123456789abcdef",
+  "status": "succeeded",
+  "commit_status": "committed",
+  "row_count": 1000,
+  "fields": [
+    { "name": "sku", "field_type": "text", "nullable": false },
+    { "name": "qty", "field_type": "integer", "nullable": false },
+    { "name": "amount", "field_type": "decimal", "nullable": false }
+  ],
+  "records_digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "records_file": "records.jsonl"
+}
