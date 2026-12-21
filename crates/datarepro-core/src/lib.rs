@@ -5,6 +5,7 @@
 pub mod contract;
 pub mod lifecycle;
 pub mod project;
+pub mod tabular;
 
 use serde::{Deserialize, Serialize};
 
