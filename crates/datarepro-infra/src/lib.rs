@@ -2,6 +2,7 @@
 //!
 //! 承载文件解析、SQLite 存储、进程隔离、制品发布与报告渲染等 I/O 实现。
 
+pub mod hash;
 pub mod synthetic;
 
 use std::path::{Path, PathBuf};
