@@ -1,14 +1,14 @@
 # DataRepro · 接手现场
 
-**下一步**　[D0-01](docs/tasks/D0.md#d0-01) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D0-02 独立编制 S0、S1 与手工预期](docs/tasks/D0.md#d0-02)。
+**下一步**　[D0-02](docs/tasks/D0.md#d0-02) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D0-03 冻结首版接入与交付契约](docs/tasks/D0.md#d0-03)。
 
 | 核对项 | 最近一次已知现场 |
 |---|---|
-| 工作位置 | `main`（`D0-01` 已完成并合入），下一任务为 [D0-02](docs/tasks/D0.md#d0-02) |
-| 上次完成 | 完成 [D0-01](docs/tasks/records/D0-01.md)：建立 4-crate Cargo workspace、`rust-toolchain.toml`、`Cargo.lock`、[开发说明](docs/dev.md) 及 CLI 冒烟测试 |
-| 验证边界 | 已在仓库目录与独立含空格干净目录通过 `cargo fmt --all -- --check`、`cargo build --locked`、`cargo test --locked`（7 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
+| 工作位置 | `main`（`D0-01`、`D0-02` 已完成并合入），下一任务为 [D0-03](docs/tasks/D0.md#d0-03) |
+| 上次完成 | 完成 [D0-02](docs/tasks/records/D0-02.md)：建立纯 Rust 合成生成器、`tests/fixtures/synthetic/` 下的 S0/S1/S1-rev 样本及独立手工预期与校验测试 |
+| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（9 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
 | 未完成或阻塞 | 无阻塞，无在途后台进程 |
-| 开工后的第一步 | 从 `main` 建 `feat/d0-02-fixtures` 分支，建立 `docs/tasks/records/D0-02.md`，独立生成 S0、S1 合成基准样本及手工预期表 |
+| 开工后的第一步 | 从 `main` 建 `feat/d0-03-contracts` 分支，以 `docs/04.md` 为基准冻结适配器/交付/事件契约的 Serde 类型、独立领域校验及正反例测试 |
 
 ## 换模型先核对
 

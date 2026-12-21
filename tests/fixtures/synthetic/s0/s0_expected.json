@@ -1,0 +1,56 @@
+{
+  "fixture_id": "S0",
+  "description": "等价对照基准：两表行序相反、列名不同但映射到同一规范名、时间戳允许忽略",
+  "seed": 20260001,
+  "authored_independently": true,
+  "left_file": "tests/fixtures/synthetic/s0/s0_left.csv",
+  "right_file": "tests/fixtures/synthetic/s0/s0_right_reordered.csv",
+  "business_key": ["sku"],
+  "field_mapping": {
+    "left": {
+      "sku": "sku",
+      "product_name": "product_name",
+      "qty": "qty",
+      "unit_price": "unit_price",
+      "amount": "amount",
+      "updated_at": "updated_at"
+    },
+    "right": {
+      "item_code": "sku",
+      "title": "product_name",
+      "quantity": "qty",
+      "price": "unit_price",
+      "total_amount": "amount",
+      "synced_at": "updated_at"
+    }
+  },
+  "ignored_fields": ["updated_at"],
+  "expected_counts": {
+    "left_total_rows": 10,
+    "right_total_rows": 10,
+    "identical_keys": 10,
+    "added_keys": 0,
+    "missing_keys": 0,
+    "modified_keys": 0,
+    "modified_fields": 0,
+    "ambiguous_groups": 0,
+    "invalid_key_rows": 0,
+    "unapproved_differences": 0
+  },
+  "expected_keys": [
+    "SKU-0001",
+    "SKU-0002",
+    "SKU-0003",
+    "SKU-0004",
+    "SKU-0005",
+    "SKU-0006",
+    "SKU-0007",
+    "SKU-0008",
+    "SKU-0009",
+    "SKU-0010"
+  ],
+  "order_invariance": {
+    "reordering_changes_outcome": false,
+    "notes": "对 S0 任意打乱或反转行序后，相同键数仍为 10，未批准差异仍为 0，仅 updated_at 记为忽略项"
+  }
+}
