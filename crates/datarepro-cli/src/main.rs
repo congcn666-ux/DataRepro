@@ -10,7 +10,9 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use datarepro_app::{engine_info, CommandEnvelope};
 use datarepro_core::contract::ErrorCategory;
 use datarepro_core::project::{ProjectMode, RetentionPolicy};
+use datarepro_core::tabular::CsvReadOptions;
 use datarepro_core::ExitCode;
+use datarepro_infra::inspect_service::{run_inspect, InspectRequest};
 use datarepro_infra::project_store::{ProjectStore, ProjectStoreError};
 
 #[derive(Debug, Parser)]
@@ -45,8 +47,8 @@ enum Commands {
         #[command(subcommand)]
         action: ProjectCommands,
     },
-    /// 检查与剖析输入文件及规则影响预演（D1-14 开放）
-    Inspect(StubArgs),
+    /// 检查与剖析输入文件及规则影响预演
+    Inspect(InspectCliArgs),
     /// 执行双快照或双版本导入比对（D2-07 / D3-08 开放）
     Compare(StubArgs),
     /// 导出离线 HTML / JSON 报告（D2-09 开放）
@@ -101,6 +103,37 @@ impl From<CliProjectMode> for ProjectMode {
 }
 
 #[derive(Debug, Args)]
+struct InspectCliArgs {
+    /// 待检查的输入文件路径（CSV 或纯值 XLSX）
+    #[arg(long)]
+    input: PathBuf,
+    /// 可选：关联项目目录（仅在 --save-revision 时写入新修订）
+    #[arg(long)]
+    project: Option<PathBuf>,
+    /// 可选：比较契约草稿 JSON 路径（用于编译验证与规则影响预演）
+    #[arg(long)]
+    contract: Option<PathBuf>,
+    /// 执行全量扫描（默认仅前 200 行采样预览）
+    #[arg(long, default_value_t = false)]
+    full: bool,
+    /// 可选：逗号分隔的业务键列名（用于键唯一性与重复统计）
+    #[arg(long, value_delimiter = ',')]
+    keys: Vec<String>,
+    /// 显式冻结保存新规则修订（默认仅只读预演，不修改旧配置）
+    #[arg(long, default_value_t = false)]
+    save_revision: bool,
+    /// 可选：追加修订的目标逻辑 profile_id
+    #[arg(long)]
+    profile_id: Option<String>,
+    /// 冻结修订时的配置名称
+    #[arg(long, default_value = "默认比较规则")]
+    profile_name: String,
+    /// 冻结修订时的编辑原因
+    #[arg(long, default_value = "通过 inspect 命令保存修订")]
+    reason: String,
+}
+
+#[derive(Debug, Args)]
 struct StubArgs {
     /// 透传参数（当前尚未开放，仅用于准确拦截并返回未启用提示）
     #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
@@ -136,7 +169,7 @@ fn execute(args: &[OsString], stdout: &mut impl Write, stderr: &mut impl Write) 
     let envelope = match cli.command {
         None | Some(Commands::Version) => engine_info(),
         Some(Commands::Project { action }) => handle_project(action),
-        Some(Commands::Inspect(_)) => not_enabled("inspect", "D1-14"),
+        Some(Commands::Inspect(args)) => handle_inspect(args),
         Some(Commands::Compare(_)) => not_enabled("compare", "D2-07"),
         Some(Commands::Report(_)) => not_enabled("report", "D2-09"),
         Some(Commands::Reduce(_)) => not_enabled("reduce", "D4-11"),
@@ -158,6 +191,45 @@ fn not_enabled(command: &str, milestone: &str) -> CommandEnvelope {
         None,
         false,
     )
+}
+
+fn handle_inspect(args: InspectCliArgs) -> CommandEnvelope {
+    let req = InspectRequest {
+        input_path: args.input,
+        project_dir: args.project,
+        contract_path: args.contract,
+        full_scan: args.full,
+        key_columns: args.keys,
+        save_revision: args.save_revision,
+        profile_id: args.profile_id,
+        profile_name: args.profile_name,
+        edit_reason: args.reason,
+        csv_options: CsvReadOptions::default(),
+    };
+    match run_inspect(&req) {
+        Ok(report) => {
+            let scope_label = if report.scope.is_full() {
+                format!("全量({})", report.scope.scanned_rows())
+            } else {
+                format!("预览采样({})", report.scope.scanned_rows())
+            };
+            let summary = format!(
+                "检查完成：{}，{} 列，范围 {}",
+                report.header.sheet_name.as_deref().unwrap_or("CSV"),
+                report.header.columns.len(),
+                scope_label
+            );
+            CommandEnvelope::ok("inspect", summary, &report)
+        }
+        Err(fail) => CommandEnvelope::err(
+            "inspect",
+            fail.exit_code,
+            fail.category,
+            fail.summary,
+            fail.detail,
+            false,
+        ),
+    }
 }
 
 fn handle_project(action: ProjectCommands) -> CommandEnvelope {
