@@ -1,14 +1,14 @@
 # DataRepro · 接手现场
 
-**下一步**　[D1-03](docs/tasks/D1.md#d1-03) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D1-04 建立命令路由和统一结果信封](docs/tasks/D1.md#d1-04)。
+**下一步**　[D1-04](docs/tasks/D1.md#d1-04) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D1-05 固定输入字节与来源标识](docs/tasks/D1.md#d1-05)。
 
 | 核对项 | 最近一次已知现场 |
 |---|---|
-| 工作位置 | `main`（`D0` 全部、`D1-01` 至 `D1-03` 已完成并合入），下一任务为 [D1-04](docs/tasks/D1.md#d1-04) |
-| 上次完成 | 完成 [D1-03](docs/tasks/records/D1-03.md)：实现运行状态机（终态不可回写）与跨连接项目单写锁及崩溃恢复（F01-T03） |
-| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（28 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
+| 工作位置 | `main`（`D0` 全部、`D1-01` 至 `D1-04` 已完成并合入），下一任务为 [D1-05](docs/tasks/D1.md#d1-05) |
+| 上次完成 | 完成 [D1-04](docs/tasks/records/D1-04.md)：引入 `clap` 建立全套命令路由、`CommandEnvelope` 统一结果信封与子进程退出码/流分流验收 |
+| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（33 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
 | 未完成或阻塞 | 无技术阻塞 |
-| 开工后的第一步 | 从 `main` 建 `feat/d1-04-cli-envelope` 分支，引入 `clap` 建立 `datarepro` 命令路由（version/project/inspect/compare/report/reduce/case/verify/status/cancel）与统一 JSON 信封，未开放命令明确返回错误与退出码 2 |
+| 开工后的第一步 | 从 `main` 建 `feat/d1-05-input-intake` 分支，实现输入字节固定、中文路径读取、只读副本、复制前后源文件状态变化拦截与可用磁盘空间不足检测 |
 
 ## 换模型先核对
 
