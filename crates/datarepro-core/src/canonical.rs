@@ -150,6 +150,34 @@ impl CompositeKey {
             token: parts.join(";"),
         })
     }
+
+    /// 无歧义解码长度前缀复合键中的各组件文本值（失败返回 None）。
+    pub fn decode_component_values(token: &str) -> Option<Vec<String>> {
+        let semi = token.find(';')?;
+        let count: usize = token[..semi].parse().ok()?;
+        let mut rest = &token[semi + 1..];
+        let mut out = Vec::with_capacity(count);
+        for idx in 0..count {
+            let tag_sep = rest.find(':')?;
+            let after_tag = &rest[tag_sep + 1..];
+            let len_sep = after_tag.find(':')?;
+            let byte_len: usize = after_tag[..len_sep].parse().ok()?;
+            let payload_start = &after_tag[len_sep + 1..];
+            if payload_start.len() < byte_len {
+                return None;
+            }
+            let value = &payload_start[..byte_len];
+            out.push(value.to_string());
+            rest = &payload_start[byte_len..];
+            if idx + 1 < count {
+                rest = rest.strip_prefix(';')?;
+            }
+        }
+        if !rest.is_empty() {
+            return None;
+        }
+        Some(out)
+    }
 }
 
 /// 将 `TypedValue`（来自协议记录 `records.jsonl`）按字段规则转换并规范化。

@@ -1,14 +1,14 @@
 # DataRepro · 接手现场
 
-**下一步**　[D2-04](docs/tasks/D2.md#d2-04) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D2-05 计算字段变化与允许项](docs/tasks/D2.md#d2-05)。
+**下一步**　[D2-05](docs/tasks/D2.md#d2-05) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D2-06 持久化差异与分页查询](docs/tasks/D2.md#d2-06)。
 
 | 核对项 | 最近一次已知现场 |
 |---|---|
-| 工作位置 | `main`（D0、D1 全部及 D2-01 至 D2-04 已完成并合入），下一任务为 [D2-05](docs/tasks/D2.md#d2-05) |
-| 上次完成 | 完成 [D2-04](docs/tasks/records/D2-04.md)：基于 SQLite `idx_snapshot_records_key` 键集分页实现不加载全表的流式双快照归并，验证 S0 改序等价（F08-T02）、左右互换对称性与空表对比 |
-| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（68 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
+| 工作位置 | `main`（D0、D1 全部及 D2-01 至 D2-05 已完成并合入），下一任务为 [D2-06](docs/tasks/D2.md#d2-06) |
+| 上次完成 | 完成 [D2-05](docs/tasks/records/D2-05.md)：强化精确键作用域允许规则（防前缀误伤）、补齐原值与规范值引用并验证 F08-T01（3 列修改、部分批准留存、容差边界及双侧同错独立断言） |
+| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（70 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
 | 未完成或阻塞 | 无技术阻塞 |
-| 开工后的第一步 | 从 `main` 建 `feat/d2-05-field-diff-allowed` 分支，完善字段级原值引用与允许项/容差/忽略/独立违规分离记录并验证 F08-T01（同键 3 列变化=1 修改键+3 字段变化、部分批准留存其余 2 项、金额容差边界） |
+| 开工后的第一步 | 从 `main` 建 `feat/d2-06-diff-store-pagination` 分支，实现运行级 `diffs.sqlite` 稳定 `diff_id` 落盘、类别/字段/键过滤与筛选绑定的游标分页（默认 100、最大 500、501 项无重漏遍历及跨筛选拒绝沿用游标） |
 
 ## 换模型先核对
 
