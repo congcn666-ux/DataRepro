@@ -1,14 +1,14 @@
 # DataRepro · 接手现场
 
-**下一步**　[D1-06](docs/tasks/D1.md#d1-06) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D1-07 预检工作簿结构和不支持对象](docs/tasks/D1.md#d1-07)。
+**下一步**　[D1-07](docs/tasks/D1.md#d1-07) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D1-08 保留单元格类型和原行坐标](docs/tasks/D1.md#d1-08)。
 
 | 核对项 | 最近一次已知现场 |
 |---|---|
-| 工作位置 | `main`（`D0` 全部、`D1-01` 至 `D1-06` 已完成并合入），下一任务为 [D1-07](docs/tasks/D1.md#d1-07) |
-| 上次完成 | 完成 [D1-06](docs/tasks/records/D1-06.md)：引入 `csv 1.4.0` 与 `datarepro_core::tabular`，实现 UTF-8/BOM 流式解析、精确 CRLF/跨行物理行号追踪与反例位置定位（F02-T01） |
-| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（40 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
+| 工作位置 | `main`（`D0` 全部、`D1-01` 至 `D1-07` 已完成并合入），下一任务为 [D1-08](docs/tasks/D1.md#d1-08) |
+| 上次完成 | 完成 [D1-07](docs/tasks/records/D1-07.md)：引入 `calamine 0.40`/`zip`/`quick-xml`/`rust_xlsxwriter`，实现 OOXML 容器结构预检与公式/外链/宏/合并/隐藏对象阻断定位（F02-T03） |
+| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（43 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
 | 未完成或阻塞 | 无技术阻塞 |
-| 开工后的第一步 | 从 `main` 建 `feat/d1-07-xlsx-preflight` 分支，引入 `calamine`、`zip`、`rust_xlsxwriter`（用于测试构造纯净与含公式/外链/合并/多表样本），实现 OOXML 容器结构预检与阻断项定位（覆盖 F02-T03） |
+| 开工后的第一步 | 从 `main` 建 `feat/d1-08-xlsx-reader` 分支，实现 XLSX 单元格类型与补零数字格式风险识别、虚报维度防截断、中间空行保留与句柄及时释放（覆盖 F02-T02） |
 
 ## 换模型先核对
 

@@ -8,6 +8,7 @@ pub mod input_intake;
 pub mod project_lock;
 pub mod project_store;
 pub mod synthetic;
+pub mod xlsx_preflight;
 
 use std::path::{Path, PathBuf};
 
