@@ -10,11 +10,14 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use datarepro_app::{engine_info, CommandEnvelope};
 use datarepro_core::contract::{AdapterDiagnostics, ErrorCategory};
 use datarepro_core::project::{ProjectMode, RetentionPolicy};
+use datarepro_core::report::{ReportBuildOptions, DEFAULT_REPORT_PREVIEW_LIMIT};
 use datarepro_core::tabular::CsvReadOptions;
 use datarepro_core::ExitCode;
 use datarepro_infra::compare_service::{run_snapshot_compare, SnapshotCompareRequest};
+use datarepro_infra::input_intake::OsSpaceChecker;
 use datarepro_infra::inspect_service::{run_inspect, InspectRequest};
 use datarepro_infra::project_store::{ProjectStore, ProjectStoreError};
+use datarepro_infra::report_export::{export_run_report, ReportExportError, ReportExportFormat};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -52,8 +55,8 @@ enum Commands {
     Inspect(InspectCliArgs),
     /// 执行双快照或双版本导入比对（D2-07 开放双快照模式，D3-08 扩展双导入）
     Compare(CompareCliArgs),
-    /// 导出离线 HTML / JSON 报告（D2-09 开放）
-    Report(StubArgs),
+    /// 导出离线 HTML 与 JSON 报告（D2-09 开放）
+    Report(ReportCliArgs),
     /// 对选定差异目标执行自动行级约简（D4-11 开放）
     Reduce(StubArgs),
     /// 固化并发布可复跑回归案例包（D5-03 开放）
@@ -165,6 +168,51 @@ struct CompareCliArgs {
     reduce: bool,
 }
 
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum CliReportFormat {
+    Html,
+    Json,
+    Both,
+}
+
+impl From<CliReportFormat> for ReportExportFormat {
+    fn from(value: CliReportFormat) -> Self {
+        match value {
+            CliReportFormat::Html => ReportExportFormat::Html,
+            CliReportFormat::Json => ReportExportFormat::Json,
+            CliReportFormat::Both => ReportExportFormat::Both,
+        }
+    }
+}
+
+#[derive(Debug, Args)]
+struct ReportCliArgs {
+    /// 项目目录路径
+    #[arg(long)]
+    project: PathBuf,
+    /// 目标运行 ID
+    #[arg(long)]
+    run_id: String,
+    /// 报告输出目录（不覆盖已有文件）
+    #[arg(long)]
+    out_dir: PathBuf,
+    /// 可选：输出文件名前缀（默认 report_<run_id>）
+    #[arg(long)]
+    name: Option<String>,
+    /// 导出格式：html、json 或 both（默认 both）
+    #[arg(long, value_enum, default_value_t = CliReportFormat::Both)]
+    format: CliReportFormat,
+    /// 预览明细最大条数（1..=200，默认 50）
+    #[arg(long, default_value_t = DEFAULT_REPORT_PREVIEW_LIMIT)]
+    preview_limit: usize,
+    /// 包含字段原始展示值（默认关闭并遮盖，须配合 --confirm-raw-values 使用）
+    #[arg(long, default_value_t = false)]
+    include_raw_values: bool,
+    /// 显式确认将字段原值写入导出报告（配合 --include-raw-values 使用）
+    #[arg(long, default_value_t = false)]
+    confirm_raw_values: bool,
+}
+
 #[derive(Debug, Args)]
 struct StubArgs {
     /// 透传参数（当前尚未开放，仅用于准确拦截并返回未启用提示）
@@ -203,7 +251,7 @@ fn execute(args: &[OsString], stdout: &mut impl Write, stderr: &mut impl Write) 
         Some(Commands::Project { action }) => handle_project(action),
         Some(Commands::Inspect(args)) => handle_inspect(args),
         Some(Commands::Compare(args)) => handle_compare(args),
-        Some(Commands::Report(_)) => not_enabled("report", "D2-09"),
+        Some(Commands::Report(args)) => handle_report(args),
         Some(Commands::Reduce(_)) => not_enabled("reduce", "D4-11"),
         Some(Commands::Case(_)) => not_enabled("case", "D5-03"),
         Some(Commands::Verify(_)) => not_enabled("verify", "D5-06"),
@@ -223,6 +271,70 @@ fn not_enabled(command: &str, milestone: &str) -> CommandEnvelope {
         None,
         false,
     )
+}
+
+fn handle_report(args: ReportCliArgs) -> CommandEnvelope {
+    if args.include_raw_values && !args.confirm_raw_values {
+        return CommandEnvelope::err(
+            "report",
+            ExitCode::InvalidInput,
+            ErrorCategory::InvalidInput,
+            "开启 `--include-raw-values` 导出字段原值前必须显式附加 `--confirm-raw-values` 确认",
+            None,
+            false,
+        );
+    }
+
+    let (project, _meta) = match ProjectStore::open(&args.project) {
+        Ok(p) => p,
+        Err(err) => return map_project_error("report", err),
+    };
+
+    let options = ReportBuildOptions {
+        include_raw_values: args.include_raw_values,
+        preview_limit: args.preview_limit,
+    };
+    let checker = OsSpaceChecker;
+    match export_run_report(
+        &project,
+        &args.run_id,
+        &args.out_dir,
+        args.name.as_deref(),
+        args.format.into(),
+        &options,
+        &checker,
+    ) {
+        Ok(result) => {
+            let paths = result
+                .files
+                .iter()
+                .map(|f| format!("{}:{}", f.format, f.path.display()))
+                .collect::<Vec<_>>()
+                .join(", ");
+            CommandEnvelope::ok(
+                "report",
+                format!(
+                    "报告导出完成（report_id={}, masking={}, 文件: {}）",
+                    result.report_id, result.masking_applied, paths
+                ),
+                &result,
+            )
+        }
+        Err(err) => {
+            let (exit_code, category) = match &err {
+                ReportExportError::InvalidFileStem(_)
+                | ReportExportError::TargetAlreadyExists(_)
+                | ReportExportError::Build(
+                    datarepro_infra::report_builder::ReportBuildError::InvalidPreviewLimit(_),
+                )
+                | ReportExportError::Build(
+                    datarepro_infra::report_builder::ReportBuildError::ManifestNotFound(_),
+                ) => (ExitCode::InvalidInput, ErrorCategory::InvalidInput),
+                _ => (ExitCode::ExecutionError, ErrorCategory::ExecutionFailed),
+            };
+            CommandEnvelope::err("report", exit_code, category, err.to_string(), None, false)
+        }
+    }
 }
 
 fn handle_compare(args: CompareCliArgs) -> CommandEnvelope {
