@@ -9,6 +9,7 @@ pub mod project_lock;
 pub mod project_store;
 pub mod synthetic;
 pub mod xlsx_preflight;
+pub mod xlsx_reader;
 
 use std::path::{Path, PathBuf};
 
