@@ -5,6 +5,7 @@
 pub mod csv_reader;
 pub mod hash;
 pub mod input_intake;
+pub mod inspect_service;
 pub mod profiler_runner;
 pub mod project_lock;
 pub mod project_store;

@@ -1,14 +1,14 @@
 # DataRepro · 接手现场
 
-**下一步**　[D1-13](docs/tasks/D1.md#d1-13) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D1-14 接入 inspect 和规则影响预演](docs/tasks/D1.md#d1-14)。
+**下一步**　[D1-14](docs/tasks/D1.md#d1-14) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D1-15 验收数据底座与规则回溯](docs/tasks/D1.md#d1-15) 完成 D1 批次技术验收（覆盖 E01）。
 
 | 核对项 | 最近一次已知现场 |
 |---|---|
-| 工作位置 | `main`（`D0` 全部、`D1-01` 至 `D1-13` 已完成并合入），下一任务为 [D1-14](docs/tasks/D1.md#d1-14) |
-| 上次完成 | 完成 [D1-13](docs/tasks/records/D1-13.md)：实现两侧独立业务检查（必填/唯一/区间/枚举/乘积合计）与精确十进制容差边界（F04-T01、F04-T02） |
-| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（57 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
+| 工作位置 | `main`（`D0` 全部、`D1-01` 至 `D1-14` 已完成并合入），下一任务为 [D1-15](docs/tasks/D1.md#d1-15) |
+| 上次完成 | 完成 [D1-14](docs/tasks/records/D1-14.md)：开放 `datarepro inspect` 串联预检/剖析/规则影响预演，未显式保存不改旧配置、冲突返回退出码 2 |
+| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（59 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
 | 未完成或阻塞 | 无技术阻塞 |
-| 开工后的第一步 | 从 `main` 建 `feat/d1-14-inspect-cli` 分支，在 `datarepro-app` 与 `datarepro-cli` 接入 `inspect`（支持 CSV/XLSX 预览与全量剖析、规则草稿影响预演、显式 `--save` 才冻结修订、冲突返回退出码 2） |
+| 开工后的第一步 | 从 `main` 建 `feat/d1-15-stage-acceptance` 分支，编写端到端用例 E01（首次打开示例、保存两版映射、重启重开旧运行、核对源文件字节未变与锁恢复）并完成 D1 阶段验收 |
 
 ## 换模型先核对
 
