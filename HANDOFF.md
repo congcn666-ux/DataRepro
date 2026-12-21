@@ -1,14 +1,14 @@
 # DataRepro · 接手现场
 
-**下一步**　[D0-04](docs/tasks/D0.md#d0-04) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D0-05 确定接入范围和复现基线](docs/tasks/D0.md#d0-05) 完成 D0 阶段验收。
+**下一步**　D0 全部 5 项已验收合入 `main`，接下来从 `main` 创建任务分支开始 **D1 数据底座与规则** 的首项任务 [D1-01 创建、打开及迁移项目索引](docs/tasks/D1.md#d1-01)。
 
 | 核对项 | 最近一次已知现场 |
 |---|---|
-| 工作位置 | `main`（`D0-01` 至 `D0-04` 已完成并合入），下一任务为 [D0-05](docs/tasks/D0.md#d0-05) |
-| 上次完成 | 完成 [D0-04](docs/tasks/records/D0-04.md)：建立纯 Rust 受控样例适配器 `datarepro-sample-adapter` 与独立目录重放测试，并明确真实数据离线比对边界 |
-| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（18 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
-| 未完成或阻塞 | 无技术阻塞；真实第三方业务导入器缺失已如实记录，不影响 D0-05 及 D1/D2 推进 |
-| 开工后的第一步 | 从 `main` 建 `feat/d0-05-baseline` 分支，汇总 D0 协议版本、样例摘要、可重放范围、未满足条件与重建步骤并完成 D0 阶段技术验收 |
+| 工作位置 | `main`（D0 全部 5 项已完成并合入），下一任务为 [D1-01](docs/tasks/D1.md#d1-01) |
+| 上次完成 | 完成 [D0-05](docs/tasks/records/D0-05.md) 阶段技术验收：汇总 v1 协议基线、S0/S1 SHA-256 摘要、受控样例重放范围及离线优先接入边界 |
+| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo build --locked`、`cargo test --locked`（18 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
+| 未完成或阻塞 | 无技术阻塞；真实外部导入器留待 D5-08，不影响 D1–D6 技术实施 |
+| 开工后的第一步 | 从 `main` 建 `feat/d1-01-project-store` 分支，引入 `rusqlite`（bundled）实现项目独立 ID、SQLite 索引、格式版本迁移前备份与目录边界校验（覆盖 F01-T01） |
 
 ## 换模型先核对
 
