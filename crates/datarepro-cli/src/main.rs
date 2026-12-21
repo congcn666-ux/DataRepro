@@ -1,90 +1,299 @@
-//! DataRepro 命令行入口（不依赖桌面 WebView）。
+//! DataRepro 命令行入口（不依赖桌面 WebView，遵循 F16 与 docs/04.md）。
 
-use std::env;
+use std::ffi::OsString;
 use std::io::{self, Write};
+use std::path::PathBuf;
 use std::process;
 
-use datarepro_app::engine_info;
+use clap::error::ErrorKind;
+use clap::{Args, Parser, Subcommand, ValueEnum};
+use datarepro_app::{engine_info, CommandEnvelope};
+use datarepro_core::contract::ErrorCategory;
+use datarepro_core::project::{ProjectMode, RetentionPolicy};
 use datarepro_core::ExitCode;
+use datarepro_infra::project_store::{ProjectStore, ProjectStoreError};
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "datarepro",
+    about = "DataRepro：面向结构化数据导入的跨版本结果比对与故障样本自动约简工具",
+    disable_version_flag = true
+)]
+struct Cli {
+    /// 机器模式：标准输出仅输出一份单对象 JSON 结果信封，诊断走标准错误流
+    #[arg(long, global = true, conflicts_with = "events")]
+    json: bool,
+
+    /// 事件模式：标准输出逐行输出 UTF-8 JSONL 运行事件，最后一条为终态
+    #[arg(long, global = true, conflicts_with = "json")]
+    events: bool,
+
+    /// 显示版本与协议信息
+    #[arg(short = 'V', long = "version")]
+    version_flag: bool,
+
+    #[command(subcommand)]
+    command: Option<Commands>,
+}
+
+#[derive(Debug, Subcommand)]
+enum Commands {
+    /// 显示引擎版本与协议基线
+    Version,
+    /// 项目管理（初始化与打开）
+    Project {
+        #[command(subcommand)]
+        action: ProjectCommands,
+    },
+    /// 检查与剖析输入文件及规则影响预演（D1-14 开放）
+    Inspect(StubArgs),
+    /// 执行双快照或双版本导入比对（D2-07 / D3-08 开放）
+    Compare(StubArgs),
+    /// 导出离线 HTML / JSON 报告（D2-09 开放）
+    Report(StubArgs),
+    /// 对选定差异目标执行自动行级约简（D4-11 开放）
+    Reduce(StubArgs),
+    /// 固化并发布可复跑回归案例包（D5-03 开放）
+    Case(StubArgs),
+    /// 对修复版执行小样本与全量复测（D5-06 开放）
+    Verify(StubArgs),
+    /// 查询运行状态与历史摘要（D3-09 开放）
+    Status(StubArgs),
+    /// 请求取消活动运行（D3-09 开放）
+    Cancel(StubArgs),
+}
+
+#[derive(Debug, Subcommand)]
+enum ProjectCommands {
+    /// 在指定目录创建新项目
+    Init {
+        /// 项目存储目录路径（必须不存在或为空目录）
+        #[arg(long)]
+        dir: PathBuf,
+        /// 项目名称
+        #[arg(long)]
+        name: String,
+        /// 项目模式
+        #[arg(long, value_enum, default_value_t = CliProjectMode::Snapshot)]
+        mode: CliProjectMode,
+    },
+    /// 打开已有项目目录并输出元数据
+    Open {
+        /// 已有项目目录路径
+        #[arg(long)]
+        dir: PathBuf,
+    },
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum CliProjectMode {
+    Snapshot,
+    Dual,
+}
+
+impl From<CliProjectMode> for ProjectMode {
+    fn from(value: CliProjectMode) -> Self {
+        match value {
+            CliProjectMode::Snapshot => ProjectMode::SnapshotOnly,
+            CliProjectMode::Dual => ProjectMode::DualImport,
+        }
+    }
+}
+
+#[derive(Debug, Args)]
+struct StubArgs {
+    /// 透传参数（当前尚未开放，仅用于准确拦截并返回未启用提示）
+    #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+    _args: Vec<String>,
+}
 
 fn main() {
-    let args: Vec<String> = env::args().skip(1).collect();
-    let code = run(&args, &mut io::stdout(), &mut io::stderr());
+    let args: Vec<OsString> = std::env::args_os().collect();
+    let code = execute(&args, &mut io::stdout(), &mut io::stderr());
     process::exit(code.as_i32());
 }
 
-fn run(args: &[String], stdout: &mut impl Write, stderr: &mut impl Write) -> ExitCode {
-    let json_mode = args.iter().any(|arg| arg == "--json");
-    let positional: Vec<&str> = args
-        .iter()
-        .map(String::as_str)
-        .filter(|arg| !arg.starts_with('-'))
-        .collect();
+fn execute(args: &[OsString], stdout: &mut impl Write, stderr: &mut impl Write) -> ExitCode {
+    let cli = match Cli::try_parse_from(args) {
+        Ok(c) => c,
+        Err(err) => {
+            if matches!(
+                err.kind(),
+                ErrorKind::DisplayHelp | ErrorKind::DisplayVersion
+            ) {
+                let _ = write!(stdout, "{err}");
+                return ExitCode::Ok;
+            }
+            let _ = writeln!(stderr, "参数不适用: {err}");
+            return ExitCode::InvalidInput;
+        }
+    };
 
-    if args.iter().any(|arg| arg == "-h" || arg == "--help") || positional.first() == Some(&"help")
-    {
-        let _ = writeln!(
-            stdout,
-            "DataRepro CLI\n用法: datarepro <version|help> [--json]\n说明: 纯命令行入口，不依赖桌面环境。"
-        );
-        return ExitCode::Ok;
+    if cli.version_flag {
+        return emit_envelope(&engine_info(), cli.json, cli.events, stdout, stderr);
     }
 
-    if args.is_empty()
-        || args.iter().any(|arg| arg == "-V" || arg == "--version")
-        || positional.as_slice() == ["version"]
-    {
-        let outcome = engine_info();
-        if json_mode {
-            match serde_json::to_string(&outcome) {
-                Ok(line) => {
-                    let _ = writeln!(stdout, "{line}");
-                    return outcome.exit_code;
-                }
-                Err(err) => {
-                    let _ = writeln!(stderr, "错误: 序列化输出失败: {err}");
-                    return ExitCode::ExecutionError;
-                }
+    let envelope = match cli.command {
+        None | Some(Commands::Version) => engine_info(),
+        Some(Commands::Project { action }) => handle_project(action),
+        Some(Commands::Inspect(_)) => not_enabled("inspect", "D1-14"),
+        Some(Commands::Compare(_)) => not_enabled("compare", "D2-07"),
+        Some(Commands::Report(_)) => not_enabled("report", "D2-09"),
+        Some(Commands::Reduce(_)) => not_enabled("reduce", "D4-11"),
+        Some(Commands::Case(_)) => not_enabled("case", "D5-03"),
+        Some(Commands::Verify(_)) => not_enabled("verify", "D5-06"),
+        Some(Commands::Status(_)) => not_enabled("status", "D3-09"),
+        Some(Commands::Cancel(_)) => not_enabled("cancel", "D3-09"),
+    };
+
+    emit_envelope(&envelope, cli.json, cli.events, stdout, stderr)
+}
+
+fn not_enabled(command: &str, milestone: &str) -> CommandEnvelope {
+    CommandEnvelope::err(
+        command,
+        ExitCode::InvalidInput,
+        ErrorCategory::InvalidInput,
+        format!("命令 `{command}` 尚未在当前版本开放（计划于 {milestone} 接入）"),
+        None,
+        false,
+    )
+}
+
+fn handle_project(action: ProjectCommands) -> CommandEnvelope {
+    match action {
+        ProjectCommands::Init { dir, name, mode } => {
+            match ProjectStore::create(&dir, &name, mode.into(), RetentionPolicy::WorkSession) {
+                Ok((_store, meta)) => CommandEnvelope::ok(
+                    "project.init",
+                    format!("已创建项目 `{}` (id={})", meta.name, meta.project_id),
+                    &meta,
+                ),
+                Err(err) => map_project_error("project.init", err),
             }
         }
-        let _ = writeln!(stdout, "{}", outcome.summary);
-        return outcome.exit_code;
+        ProjectCommands::Open { dir } => match ProjectStore::open(&dir) {
+            Ok((_store, meta)) => CommandEnvelope::ok(
+                "project.open",
+                format!(
+                    "已打开项目 `{}` (id={}, schema=v{})",
+                    meta.name, meta.project_id, meta.schema_version
+                ),
+                &meta,
+            ),
+            Err(err) => map_project_error("project.open", err),
+        },
     }
+}
 
-    let _ = writeln!(
-        stderr,
-        "参数不适用: 未知命令或参数 {:?}。请使用 `datarepro --help` 查看可用命令。",
-        args
-    );
-    ExitCode::InvalidInput
+fn map_project_error(command: &str, err: ProjectStoreError) -> CommandEnvelope {
+    let exit_code = match &err {
+        ProjectStoreError::AlreadyInitialized(_)
+        | ProjectStoreError::ForeignNonEmptyDirectory(_)
+        | ProjectStoreError::NotAProject(_)
+        | ProjectStoreError::UnsupportedSchemaVersion { .. }
+        | ProjectStoreError::InputDigestMismatch { .. }
+        | ProjectStoreError::InputUnavailable(_)
+        | ProjectStoreError::NotFound(_) => ExitCode::InvalidInput,
+        ProjectStoreError::CorruptedMetadata(_)
+        | ProjectStoreError::MigrationFailed { .. }
+        | ProjectStoreError::Io(_)
+        | ProjectStoreError::Sqlite(_)
+        | ProjectStoreError::Json(_) => ExitCode::ExecutionError,
+    };
+    let category = if exit_code == ExitCode::InvalidInput {
+        ErrorCategory::InvalidInput
+    } else {
+        ErrorCategory::ExecutionFailed
+    };
+    CommandEnvelope::err(command, exit_code, category, err.to_string(), None, false)
+}
+
+fn emit_envelope(
+    envelope: &CommandEnvelope,
+    json_mode: bool,
+    events_mode: bool,
+    stdout: &mut impl Write,
+    stderr: &mut impl Write,
+) -> ExitCode {
+    if json_mode {
+        match serde_json::to_string(envelope) {
+            Ok(line) => {
+                let _ = writeln!(stdout, "{line}");
+                if !envelope.ok {
+                    let _ = writeln!(stderr, "诊断: {}", envelope.summary);
+                }
+                envelope.exit_label
+            }
+            Err(err) => {
+                let _ = writeln!(stderr, "内部错误: 序列化结果信封失败: {err}");
+                ExitCode::ExecutionError
+            }
+        }
+    } else if events_mode {
+        // 同步命令的事件模式至少输出一条合法的终态 JSONL 事件
+        let terminal_event = serde_json::json!({
+            "protocol": envelope.protocol,
+            "run_id": envelope.request_id,
+            "seq": 1,
+            "stage": envelope.command,
+            "timestamp_utc": "1970-01-01T00:00:00Z",
+            "event": "terminal",
+            "payload": {
+                "ok": envelope.ok,
+                "exit_code": envelope.exit_code,
+                "summary": envelope.summary,
+                "data": envelope.data,
+                "error": envelope.error,
+            }
+        });
+        let _ = writeln!(stdout, "{terminal_event}");
+        if !envelope.ok {
+            let _ = writeln!(stderr, "诊断: {}", envelope.summary);
+        }
+        envelope.exit_label
+    } else if envelope.ok {
+        let _ = writeln!(stdout, "{}", envelope.summary);
+        envelope.exit_label
+    } else {
+        let _ = writeln!(stderr, "错误: {}", envelope.summary);
+        envelope.exit_label
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn os_args(items: &[&str]) -> Vec<OsString> {
+        items.iter().map(OsString::from).collect()
+    }
+
     #[test]
     fn cli_version_json_outputs_single_valid_json_object() {
         let mut out = Vec::new();
         let mut err = Vec::new();
-        let code = run(
-            &["version".to_string(), "--json".to_string()],
+        let code = execute(
+            &os_args(&["datarepro", "version", "--json"]),
             &mut out,
             &mut err,
         );
         assert_eq!(code, ExitCode::Ok);
         assert!(err.is_empty());
         let text = String::from_utf8(out).expect("utf-8 stdout");
+        assert_eq!(text.lines().count(), 1);
         let parsed: serde_json::Value = serde_json::from_str(text.trim()).expect("valid json");
-        assert_eq!(parsed["payload"]["name"], "datarepro");
-        assert_eq!(parsed["payload"]["protocols"]["project"], 1);
+        assert_eq!(parsed["ok"], true);
+        assert_eq!(parsed["exit_code"], 0);
+        assert_eq!(parsed["data"]["name"], "datarepro");
+        assert_eq!(parsed["data"]["protocols"]["project"], 1);
     }
 
     #[test]
     fn cli_unknown_command_returns_invalid_input_exit_code() {
         let mut out = Vec::new();
         let mut err = Vec::new();
-        let code = run(&["nonexistent".to_string()], &mut out, &mut err);
+        let code = execute(&os_args(&["datarepro", "nonexistent"]), &mut out, &mut err);
         assert_eq!(code, ExitCode::InvalidInput);
         assert!(out.is_empty());
         let err_text = String::from_utf8(err).expect("utf-8 stderr");

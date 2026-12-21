@@ -10,6 +10,7 @@ name = "datarepro"
 path = "src/main.rs"
 
 [dependencies]
+clap.workspace = true
 datarepro-app.workspace = true
 datarepro-core.workspace = true
 datarepro-infra.workspace = true
