@@ -1,0 +1,13 @@
+[package]
+name = "datarepro-infra"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+datarepro-app.workspace = true
+datarepro-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
