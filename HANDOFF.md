@@ -1,14 +1,14 @@
 # DataRepro · 接手现场
 
-**下一步**　[D1-04](docs/tasks/D1.md#d1-04) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D1-05 固定输入字节与来源标识](docs/tasks/D1.md#d1-05)。
+**下一步**　[D1-05](docs/tasks/D1.md#d1-05) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D1-06 流式解析 CSV 与逻辑行号](docs/tasks/D1.md#d1-06)。
 
 | 核对项 | 最近一次已知现场 |
 |---|---|
-| 工作位置 | `main`（`D0` 全部、`D1-01` 至 `D1-04` 已完成并合入），下一任务为 [D1-05](docs/tasks/D1.md#d1-05) |
-| 上次完成 | 完成 [D1-04](docs/tasks/records/D1-04.md)：引入 `clap` 建立全套命令路由、`CommandEnvelope` 统一结果信封与子进程退出码/流分流验收 |
-| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（33 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
+| 工作位置 | `main`（`D0` 全部、`D1-01` 至 `D1-05` 已完成并合入），下一任务为 [D1-06](docs/tasks/D1.md#d1-06) |
+| 上次完成 | 完成 [D1-05](docs/tasks/records/D1-05.md)：实现输入字节固定、中文路径只读副本、磁盘空间不足检测及复制中源变动拦截 |
+| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（37 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
 | 未完成或阻塞 | 无技术阻塞 |
-| 开工后的第一步 | 从 `main` 建 `feat/d1-05-input-intake` 分支，实现输入字节固定、中文路径读取、只读副本、复制前后源文件状态变化拦截与可用磁盘空间不足检测 |
+| 开工后的第一步 | 从 `main` 建 `feat/d1-06-csv-reader` 分支，引入 `csv` crate 实现 UTF-8/BOM 流式解析、逻辑记录号与物理起止行跟踪、严格表头与列宽校验、保留原文前导零（覆盖 F02-T01） |
 
 ## 换模型先核对
 
