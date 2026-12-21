@@ -1,14 +1,14 @@
 # DataRepro · 接手现场
 
-**下一步**　D0 全部 5 项已验收合入 `main`，接下来从 `main` 创建任务分支开始 **D1 数据底座与规则** 的首项任务 [D1-01 创建、打开及迁移项目索引](docs/tasks/D1.md#d1-01)。
+**下一步**　[D1-01](docs/tasks/D1.md#d1-01) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D1-02 管理草稿、冻结修订与复制运行](docs/tasks/D1.md#d1-02)。
 
 | 核对项 | 最近一次已知现场 |
 |---|---|
-| 工作位置 | `main`（D0 全部 5 项已完成并合入），下一任务为 [D1-01](docs/tasks/D1.md#d1-01) |
-| 上次完成 | 完成 [D0-05](docs/tasks/records/D0-05.md) 阶段技术验收：汇总 v1 协议基线、S0/S1 SHA-256 摘要、受控样例重放范围及离线优先接入边界 |
-| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo build --locked`、`cargo test --locked`（18 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
-| 未完成或阻塞 | 无技术阻塞；真实外部导入器留待 D5-08，不影响 D1–D6 技术实施 |
-| 开工后的第一步 | 从 `main` 建 `feat/d1-01-project-store` 分支，引入 `rusqlite`（bundled）实现项目独立 ID、SQLite 索引、格式版本迁移前备份与目录边界校验（覆盖 F01-T01） |
+| 工作位置 | `main`（`D0` 全部、`D1-01` 已完成并合入），下一任务为 [D1-02](docs/tasks/D1.md#d1-02) |
+| 上次完成 | 完成 [D1-01](docs/tasks/records/D1-01.md)：引入 bundled `rusqlite`，实现项目索引创建/打开/隔离（F01-T01）、目录防覆盖与迁移前备份回滚 |
+| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（22 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
+| 未完成或阻塞 | 无技术阻塞 |
+| 开工后的第一步 | 从 `main` 建 `feat/d1-02-revisions` 分支，实现草稿、不可变 Profile 修订冻结、复制历史运行、归档恢复及过期原件摘要重核（覆盖 F01-T02） |
 
 ## 换模型先核对
 
