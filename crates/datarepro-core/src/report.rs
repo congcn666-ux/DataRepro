@@ -355,3 +355,301 @@ fn is_path_delimiter(c: char) -> bool {
 fn is_path_prefix_boundary(c: char) -> bool {
     c.is_whitespace() || matches!(c, '(' | '[' | '"' | '\'' | ':' | '=' | '：')
 }
+
+/// 严格 HTML 文本转义（防 XSS 及标签/属性注入，覆盖 F15-T02）。
+pub fn escape_html(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+/// 从统一 `ReportSummaryModel` 渲染纯离线、无外链资源、严格文本转义的独立 HTML 报告。
+pub fn render_report_html(model: &ReportSummaryModel) -> String {
+    let mut h = String::with_capacity(8 * 1024);
+    h.push_str("<!DOCTYPE html>\n<html lang=\"zh-CN\">\n<head>\n<meta charset=\"utf-8\">\n");
+    h.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n");
+    h.push_str(&format!(
+        "<title>DataRepro 离线比对报告 - {}</title>\n",
+        escape_html(&model.run.run_id)
+    ));
+    h.push_str(
+        "<style>\n\
+         body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft YaHei',sans-serif;margin:24px auto;max-width:1120px;color:#1f2937;background:#f8fafc;line-height:1.5}\n\
+         .card{background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:16px 20px;margin-bottom:16px}\n\
+         h1{margin:0 0 8px;font-size:22px}h2{margin:0 0 12px;font-size:16px;border-bottom:1px solid #e2e8f0;padding-bottom:6px}\n\
+         .meta-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}\n\
+         .kv{background:#f1f5f9;padding:8px 12px;border-radius:6px;font-size:13px}\n\
+         .kv .k{color:#64748b;display:block;font-size:12px}.kv .v{font-weight:600;word-break:break-all}\n\
+         .badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600}\n\
+         .badge-ok{background:#dcfce7;color:#166534}.badge-warn{background:#fef3c7;color:#92400e}.badge-err{background:#fee2e2;color:#991b1b}\n\
+         table{width:100%;border-collapse:collapse;font-size:13px;table-layout:fixed}\n\
+         th,td{border:1px solid #e2e8f0;padding:6px 8px;text-align:left;vertical-align:top;word-wrap:break-word}\n\
+         th{background:#f8fafc;font-weight:600}\n\
+         .notice{background:#fffbeb;border:1px solid #fde68a;color:#78350f;padding:10px 12px;border-radius:6px;font-size:13px;margin-bottom:10px}\n\
+         ul{margin:6px 0 0 18px;padding:0;font-size:13px}\n\
+         </style>\n</head>\n<body>\n",
+    );
+
+    let badge_cls = match model.run.outcome {
+        RunOutcome::Identical | RunOutcome::AllowedChangesOnly => "badge-ok",
+        RunOutcome::UnapprovedDifferences => "badge-err",
+        RunOutcome::Inconclusive | RunOutcome::Error | RunOutcome::NotExecuted => "badge-warn",
+    };
+
+    // 1. 头部概览
+    h.push_str("<div class=\"card\">\n");
+    h.push_str(&format!(
+        "<h1>DataRepro 离线比对报告 <span class=\"badge {badge_cls}\">{}</span></h1>\n",
+        escape_html(&format!("{:?}", model.run.outcome))
+    ));
+    h.push_str("<div class=\"meta-grid\">\n");
+    push_kv(&mut h, "报告 ID", &model.report_id);
+    push_kv(&mut h, "运行 ID", &model.run.run_id);
+    push_kv(&mut h, "执行模式", &model.run.mode);
+    push_kv(&mut h, "执行状态", &format!("{:?}", model.run.status));
+    push_kv(&mut h, "退出码", &model.run.exit_code.to_string());
+    push_kv(
+        &mut h,
+        "版本对照",
+        &format!(
+            "{} → {}",
+            model.run.baseline_label, model.run.candidate_label
+        ),
+    );
+    push_kv(
+        &mut h,
+        "规则修订",
+        &format!(
+            "{} @ r{}",
+            model.rule_profile.profile_id, model.rule_profile.profile_revision
+        ),
+    );
+    push_kv(&mut h, "规则摘要", &model.rule_profile.profile_digest);
+    push_kv(
+        &mut h,
+        "默认遮盖状态",
+        if model.masking_applied {
+            "已启用（原值/路径/原始日志已遮盖）"
+        } else {
+            "用户确认含字段原值（已剥离绝对路径）"
+        },
+    );
+    push_kv(&mut h, "生成时间", &model.generated_at);
+    h.push_str("</div>\n</div>\n");
+
+    // 2. 统计摘要（严格与 JSON 同源）
+    h.push_str("<div class=\"card\">\n<h2>核心统计摘要</h2>\n");
+    if let Some(ref sum) = model.summary {
+        h.push_str("<div class=\"meta-grid\">\n");
+        push_kv(&mut h, "左侧总行数", &sum.left_total_rows.to_string());
+        push_kv(&mut h, "右侧总行数", &sum.right_total_rows.to_string());
+        push_kv(&mut h, "一致键数", &sum.identical_keys.to_string());
+        push_kv(&mut h, "仅允许变化键数", &sum.allowed_only_keys.to_string());
+        push_kv(&mut h, "修改键数", &sum.modified_keys.to_string());
+        push_kv(&mut h, "未批准字段差异数", &sum.modified_fields.to_string());
+        push_kv(
+            &mut h,
+            "允许变化字段数",
+            &sum.allowed_change_fields.to_string(),
+        );
+        push_kv(&mut h, "缺失键数", &sum.missing_keys.to_string());
+        push_kv(&mut h, "新增键数", &sum.added_keys.to_string());
+        push_kv(&mut h, "重复歧义组数", &sum.ambiguous_groups.to_string());
+        push_kv(
+            &mut h,
+            "无效键行数 (左/右)",
+            &format!(
+                "{} / {}",
+                sum.left_invalid_key_rows, sum.right_invalid_key_rows
+            ),
+        );
+        push_kv(
+            &mut h,
+            "容差放行字段数",
+            &sum.tolerance_passed_fields.to_string(),
+        );
+        push_kv(
+            &mut h,
+            "忽略字段数 / 跳过比对次",
+            &format!(
+                "{} / {}",
+                sum.ignored_field_count, sum.ignored_field_comparisons
+            ),
+        );
+        push_kv(
+            &mut h,
+            "阻塞性独立断言违规 (左/右)",
+            &format!(
+                "{} / {}",
+                sum.left_blocking_assertion_failures, sum.right_blocking_assertion_failures
+            ),
+        );
+        h.push_str("</div>\n");
+    } else {
+        h.push_str("<div class=\"notice\">本次运行未完成双快照差异归并，无业务统计计数（详见下方诊断与未执行步骤）。</div>\n");
+    }
+    h.push_str("</div>\n");
+
+    // 3. 声明范围与读取口径
+    h.push_str(
+        "<div class=\"card\">\n<h2>读取口径、声明范围与局限</h2>\n<div class=\"meta-grid\">\n",
+    );
+    push_kv(
+        &mut h,
+        "左/右来源类型",
+        &format!(
+            "{:?} / {:?}",
+            model.read_scope.left_source_kind, model.read_scope.right_source_kind
+        ),
+    );
+    push_kv(
+        &mut h,
+        "左/右提交确认",
+        &format!(
+            "{:?} / {:?}",
+            model.read_scope.left_commit_status, model.read_scope.right_commit_status
+        ),
+    );
+    push_kv(
+        &mut h,
+        "业务键字段",
+        &model.declared_scope.business_keys.join(", "),
+    );
+    push_kv(
+        &mut h,
+        "忽略字段",
+        &if model.declared_scope.ignored_fields.is_empty() {
+            "无".to_string()
+        } else {
+            model.declared_scope.ignored_fields.join(", ")
+        },
+    );
+    push_kv(
+        &mut h,
+        "允许规则 / 独立断言数",
+        &format!(
+            "{} / {}",
+            model.declared_scope.allowed_change_rules, model.declared_scope.business_assertions
+        ),
+    );
+    push_kv(
+        &mut h,
+        "自动约简能力",
+        if model.reduction_capability.allowed {
+            "支持"
+        } else {
+            "已禁用"
+        },
+    );
+    h.push_str("</div>\n");
+    if !model.unexecuted_steps.is_empty() {
+        h.push_str("<p><strong>未执行步骤：</strong>");
+        h.push_str(&escape_html(&model.unexecuted_steps.join(", ")));
+        h.push_str("</p>\n");
+    }
+    if !model.limitations.is_empty() {
+        h.push_str("<ul>\n");
+        for lim in &model.limitations {
+            h.push_str(&format!("<li>{}</li>\n", escape_html(lim)));
+        }
+        h.push_str("</ul>\n");
+    }
+    h.push_str("</div>\n");
+
+    // 4. 诊断信息（如有）
+    if !model.diagnostics.is_empty() {
+        h.push_str("<div class=\"card\">\n<h2>结构化诊断</h2>\n<table><thead><tr><th>侧</th><th>阶段</th><th>错误码</th><th>说明</th></tr></thead><tbody>\n");
+        for d in &model.diagnostics {
+            h.push_str(&format!(
+                "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>\n",
+                escape_html(&d.side),
+                escape_html(&d.stage),
+                escape_html(&d.code),
+                escape_html(&d.summary)
+            ));
+        }
+        h.push_str("</tbody></table>\n</div>\n");
+    }
+
+    // 5. 差异预览明细与截断说明
+    h.push_str("<div class=\"card\">\n<h2>差异预览明细</h2>\n");
+    let trunc_msg = if model.truncation.truncated {
+        format!(
+            "已截断展示：当前显示 {} 条，明细总计 {} 条（预览上限 {} 条）。完整差异请通过项目差异查询分页浏览。",
+            model.truncation.shown_diff_items,
+            model.truncation.total_diff_items,
+            model.truncation.preview_limit
+        )
+    } else {
+        format!(
+            "完整展示：当前显示 {} 条 / 明细总计 {} 条（预览上限 {} 条）。",
+            model.truncation.shown_diff_items,
+            model.truncation.total_diff_items,
+            model.truncation.preview_limit
+        )
+    };
+    h.push_str(&format!(
+        "<div class=\"notice\">{}</div>\n",
+        escape_html(&trunc_msg)
+    ));
+    render_preview_table(&mut h, &model.preview_items);
+    h.push_str("</div>\n");
+
+    // 6. 允许变化项分段（如有）
+    if !model.allowed_items_preview.is_empty() {
+        h.push_str("<div class=\"card\">\n<h2>明确允许变化项预览</h2>\n");
+        render_preview_table(&mut h, &model.allowed_items_preview);
+        h.push_str("</div>\n");
+    }
+
+    h.push_str("</body>\n</html>\n");
+    h
+}
+
+fn push_kv(buf: &mut String, label: &str, value: &str) {
+    buf.push_str(&format!(
+        "<div class=\"kv\"><span class=\"k\">{}</span><span class=\"v\">{}</span></div>\n",
+        escape_html(label),
+        escape_html(value)
+    ));
+}
+
+fn render_preview_table(buf: &mut String, items: &[ReportDiffPreviewItem]) {
+    if items.is_empty() {
+        buf.push_str("<p>无差异条目。</p>\n");
+        return;
+    }
+    buf.push_str(
+        "<table><thead><tr>\
+         <th style=\"width:12%\">差异 ID</th>\
+         <th style=\"width:11%\">类别</th>\
+         <th style=\"width:11%\">报告键号</th>\
+         <th style=\"width:11%\">字段</th>\
+         <th style=\"width:17%\">基准侧值</th>\
+         <th style=\"width:17%\">待测侧值</th>\
+         <th style=\"width:21%\">说明</th>\
+         </tr></thead><tbody>\n",
+    );
+    for it in items {
+        buf.push_str(&format!(
+            "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>\n",
+            escape_html(&it.diff_id),
+            escape_html(it.kind.as_str()),
+            escape_html(&it.key_alias),
+            escape_html(it.field.as_deref().unwrap_or("-")),
+            escape_html(it.left_display.as_deref().unwrap_or("-")),
+            escape_html(it.right_display.as_deref().unwrap_or("-")),
+            escape_html(&it.note),
+        ));
+    }
+    buf.push_str("</tbody></table>\n");
+}
