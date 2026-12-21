@@ -1,0 +1,12 @@
+{
+  "protocol": 1,
+  "source_kind": "external_export",
+  "status": "succeeded",
+  "commit_status": "unverified",
+  "row_count": 10,
+  "fields": [
+    { "name": "sku", "field_type": "text", "nullable": false },
+    { "name": "amount", "field_type": "decimal", "nullable": false }
+  ],
+  "records_digest": "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+}

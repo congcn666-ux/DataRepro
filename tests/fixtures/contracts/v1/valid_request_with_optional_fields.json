@@ -1,0 +1,12 @@
+{
+  "protocol": { "major": 1, "minor": 1 },
+  "invocation_id": "inv-20261221-0001",
+  "input_path": "work/inv-0001/input_readonly.csv",
+  "work_dir": "work/inv-0001/run",
+  "seed_ref": "seeds/default_seed.sqlite",
+  "output_dir": "work/inv-0001/out",
+  "deadline_utc": "2026-12-21T12:30:00Z",
+  "profile_ref": "profiles/rev-0001.json",
+  "future_optional_hint": "forward-compatible-field",
+  "extra_metrics": { "trace_level": 2 }
+}

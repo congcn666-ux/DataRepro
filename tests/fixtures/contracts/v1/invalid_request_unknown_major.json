@@ -1,0 +1,10 @@
+{
+  "protocol": { "major": 2, "minor": 0 },
+  "invocation_id": "inv-bad-version",
+  "input_path": "input.csv",
+  "work_dir": "work",
+  "seed_ref": "seed.sqlite",
+  "output_dir": "out",
+  "deadline_utc": "2026-12-21T12:30:00Z",
+  "profile_ref": "profile.json"
+}

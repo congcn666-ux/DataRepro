@@ -1,0 +1,7 @@
+{
+  "ordinal": 1,
+  "fields": {
+    "sku": { "type": "text", "value": "123" },
+    "amount": { "type": "decimal", "value": 125.5 }
+  }
+}
