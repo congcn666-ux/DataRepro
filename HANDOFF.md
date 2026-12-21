@@ -1,14 +1,14 @@
 # DataRepro · 接手现场
 
-**下一步**　[D2-02](docs/tasks/D2.md#d2-02) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D2-03 隔离无效键与重复歧义组](docs/tasks/D2.md#d2-03)。
+**下一步**　[D2-03](docs/tasks/D2.md#d2-03) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D2-04 按稳定键序归并快照](docs/tasks/D2.md#d2-04)。
 
 | 核对项 | 最近一次已知现场 |
 |---|---|
-| 工作位置 | `main`（D0、D1 全部及 D2-01、D2-02 已完成并合入），下一任务为 [D2-03](docs/tasks/D2.md#d2-03) |
-| 上次完成 | 完成 [D2-02](docs/tasks/records/D2-02.md)：实现快照验收、同卷原子发布清单、项目索引晚于落盘登记及启动对账幂等恢复 |
-| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（64 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
+| 工作位置 | `main`（D0、D1 全部及 D2-01 至 D2-03 已完成并合入），下一任务为 [D2-04](docs/tasks/D2.md#d2-04) |
+| 上次完成 | 完成 [D2-03](docs/tasks/records/D2-03.md)：实现 `datarepro_core::diff` 流式归并核心、无效键与重复歧义组隔离及行数守恒校验（F08-T03、E04） |
+| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（65 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
 | 未完成或阻塞 | 无技术阻塞 |
-| 开工后的第一步 | 从 `main` 建 `feat/d2-03-diff-engine` 分支，实现基于流式游标的无效键隔离与重复歧义组分类（覆盖 F08-T03、E04） |
+| 开工后的第一步 | 从 `main` 建 `feat/d2-04-stream-merge` 分支，在 `datarepro-infra` 基于 SQLite 覆盖索引实现流式不加载全表的双快照归并，验证 S0 改序等价（F08-T02）、左右互换对称性与空表对比 |
 
 ## 换模型先核对
 

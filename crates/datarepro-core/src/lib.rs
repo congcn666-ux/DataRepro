@@ -5,6 +5,7 @@
 pub mod assertions;
 pub mod canonical;
 pub mod contract;
+pub mod diff;
 pub mod lifecycle;
 pub mod mapping;
 pub mod profiler;
