@@ -1,14 +1,14 @@
 # DataRepro · 接手现场
 
-**下一步**　[D2-01](docs/tasks/D2.md#d2-01) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D2-02 验收并原子发布本地制品](docs/tasks/D2.md#d2-02)。
+**下一步**　[D2-02](docs/tasks/D2.md#d2-02) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D2-03 隔离无效键与重复歧义组](docs/tasks/D2.md#d2-03)。
 
 | 核对项 | 最近一次已知现场 |
 |---|---|
-| 工作位置 | `main`（D0、D1 全部及 D2-01 已完成并合入），下一任务为 [D2-02](docs/tasks/D2.md#d2-02) |
-| 上次完成 | 完成 [D2-01](docs/tasks/records/D2-01.md)：实现运行级 SQLite 快照存储、分批规范化入库、非唯一键索引保留重复行与有效空表区分（F07-T01、F07-T03） |
-| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（62 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
+| 工作位置 | `main`（D0、D1 全部及 D2-01、D2-02 已完成并合入），下一任务为 [D2-03](docs/tasks/D2.md#d2-03) |
+| 上次完成 | 完成 [D2-02](docs/tasks/records/D2-02.md)：实现快照验收、同卷原子发布清单、项目索引晚于落盘登记及启动对账幂等恢复 |
+| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（64 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
 | 未完成或阻塞 | 无技术阻塞 |
-| 开工后的第一步 | 从 `main` 建 `feat/d2-02-artifact-publish` 分支，实现快照验收与同卷原子发布清单、索引晚于落盘登记及孤立清单/半成品恢复测试 |
+| 开工后的第一步 | 从 `main` 建 `feat/d2-03-diff-engine` 分支，实现基于流式游标的无效键隔离与重复歧义组分类（覆盖 F08-T03、E04） |
 
 ## 换模型先核对
 
