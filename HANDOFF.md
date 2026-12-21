@@ -1,14 +1,14 @@
 # DataRepro · 接手现场
 
-**下一步**　[D2-03](docs/tasks/D2.md#d2-03) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D2-04 按稳定键序归并快照](docs/tasks/D2.md#d2-04)。
+**下一步**　[D2-04](docs/tasks/D2.md#d2-04) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D2-05 计算字段变化与允许项](docs/tasks/D2.md#d2-05)。
 
 | 核对项 | 最近一次已知现场 |
 |---|---|
-| 工作位置 | `main`（D0、D1 全部及 D2-01 至 D2-03 已完成并合入），下一任务为 [D2-04](docs/tasks/D2.md#d2-04) |
-| 上次完成 | 完成 [D2-03](docs/tasks/records/D2-03.md)：实现 `datarepro_core::diff` 流式归并核心、无效键与重复歧义组隔离及行数守恒校验（F08-T03、E04） |
-| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（65 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
+| 工作位置 | `main`（D0、D1 全部及 D2-01 至 D2-04 已完成并合入），下一任务为 [D2-05](docs/tasks/D2.md#d2-05) |
+| 上次完成 | 完成 [D2-04](docs/tasks/records/D2-04.md)：基于 SQLite `idx_snapshot_records_key` 键集分页实现不加载全表的流式双快照归并，验证 S0 改序等价（F08-T02）、左右互换对称性与空表对比 |
+| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（68 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
 | 未完成或阻塞 | 无技术阻塞 |
-| 开工后的第一步 | 从 `main` 建 `feat/d2-04-stream-merge` 分支，在 `datarepro-infra` 基于 SQLite 覆盖索引实现流式不加载全表的双快照归并，验证 S0 改序等价（F08-T02）、左右互换对称性与空表对比 |
+| 开工后的第一步 | 从 `main` 建 `feat/d2-05-field-diff-allowed` 分支，完善字段级原值引用与允许项/容差/忽略/独立违规分离记录并验证 F08-T01（同键 3 列变化=1 修改键+3 字段变化、部分批准留存其余 2 项、金额容差边界） |
 
 ## 换模型先核对
 
