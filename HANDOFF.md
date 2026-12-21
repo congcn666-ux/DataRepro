@@ -1,14 +1,14 @@
 # DataRepro · 接手现场
 
-**下一步**　[D2-05](docs/tasks/D2.md#d2-05) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D2-06 持久化差异与分页查询](docs/tasks/D2.md#d2-06)。
+**下一步**　[D2-06](docs/tasks/D2.md#d2-06) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D2-07 开放双快照 compare 与退出码](docs/tasks/D2.md#d2-07)。
 
 | 核对项 | 最近一次已知现场 |
 |---|---|
-| 工作位置 | `main`（D0、D1 全部及 D2-01 至 D2-05 已完成并合入），下一任务为 [D2-06](docs/tasks/D2.md#d2-06) |
-| 上次完成 | 完成 [D2-05](docs/tasks/records/D2-05.md)：强化精确键作用域允许规则（防前缀误伤）、补齐原值与规范值引用并验证 F08-T01（3 列修改、部分批准留存、容差边界及双侧同错独立断言） |
-| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（70 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
+| 工作位置 | `main`（D0、D1 全部及 D2-01 至 D2-06 已完成并合入），下一任务为 [D2-07](docs/tasks/D2.md#d2-07) |
+| 上次完成 | 完成 [D2-06](docs/tasks/records/D2-06.md)：实现运行级 `diffs.sqlite` 确定性 `diff_id` 落盘、类别/字段/键筛选与筛选绑定游标分页（默认 100、上限 500、501 项无重漏验证） |
+| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（71 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
 | 未完成或阻塞 | 无技术阻塞 |
-| 开工后的第一步 | 从 `main` 建 `feat/d2-06-diff-store-pagination` 分支，实现运行级 `diffs.sqlite` 稳定 `diff_id` 落盘、类别/字段/键过滤与筛选绑定的游标分页（默认 100、最大 500、501 项无重漏遍历及跨筛选拒绝沿用游标） |
+| 开工后的第一步 | 从 `main` 建 `feat/d2-07-compare-cli` 分支，开放 `datarepro compare` 双快照比较入口（禁用快照约简），落实精确退出码（0/1/2/3/4）与失败侧不产生假缺失，并验证 F16-T02 |
 
 ## 换模型先核对
 
