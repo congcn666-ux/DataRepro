@@ -1,14 +1,14 @@
 # DataRepro · 接手现场
 
-**下一步**　D0（5 项）与 D1（15 项）全部验收合入 `main`，接下来进入 **D2 离线快照比对**，从 [D2-01 接收离线结果并保留全部行](docs/tasks/D2.md#d2-01) 开始。
+**下一步**　[D2-01](docs/tasks/D2.md#d2-01) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D2-02 验收并原子发布本地制品](docs/tasks/D2.md#d2-02)。
 
 | 核对项 | 最近一次已知现场 |
 |---|---|
-| 工作位置 | `main`（D0 与 D1 全部 20 项已完成并合入），下一任务为 [D2-01](docs/tasks/D2.md#d2-01) |
-| 上次完成 | 完成 [D1-15](docs/tasks/records/D1-15.md) 阶段技术验收（端到端 E01 通过：预览/全量、两版修订隔离、崩溃锁恢复与源文件不变性） |
-| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（60 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
+| 工作位置 | `main`（D0、D1 全部及 D2-01 已完成并合入），下一任务为 [D2-02](docs/tasks/D2.md#d2-02) |
+| 上次完成 | 完成 [D2-01](docs/tasks/records/D2-01.md)：实现运行级 SQLite 快照存储、分批规范化入库、非唯一键索引保留重复行与有效空表区分（F07-T01、F07-T03） |
+| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（62 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
 | 未完成或阻塞 | 无技术阻塞 |
-| 开工后的第一步 | 从 `main` 建 `feat/d2-01-snapshot-ingest` 分支，实现离线结果分批写入 SQLite 暂存库（快照+序号联合主键、业务键非唯一索引保留重复行、区分有效空表与空文件，覆盖 F07-T01、F07-T03） |
+| 开工后的第一步 | 从 `main` 建 `feat/d2-02-artifact-publish` 分支，实现快照验收与同卷原子发布清单、索引晚于落盘登记及孤立清单/半成品恢复测试 |
 
 ## 换模型先核对
 

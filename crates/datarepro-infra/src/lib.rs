@@ -9,6 +9,7 @@ pub mod inspect_service;
 pub mod profiler_runner;
 pub mod project_lock;
 pub mod project_store;
+pub mod snapshot_store;
 pub mod synthetic;
 pub mod xlsx_preflight;
 pub mod xlsx_reader;
