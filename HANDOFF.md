@@ -1,14 +1,14 @@
 # DataRepro · 接手现场
 
-**下一步**　[D1-08](docs/tasks/D1.md#d1-08) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D1-09 生成预览和全量风险统计](docs/tasks/D1.md#d1-09)。
+**下一步**　[D1-09](docs/tasks/D1.md#d1-09) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D1-10 给出字段候选和业务键统计](docs/tasks/D1.md#d1-10)。
 
 | 核对项 | 最近一次已知现场 |
 |---|---|
-| 工作位置 | `main`（`D0` 全部、`D1-01` 至 `D1-08` 已完成并合入），下一任务为 [D1-09](docs/tasks/D1.md#d1-09) |
-| 上次完成 | 完成 [D1-08](docs/tasks/records/D1-08.md)：实现 `xlsx_reader` 单元格类型保留、补零格式风险识别（F02-T02）、虚报维度防截断、中间空行保留与取消释放句柄 |
-| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（45 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
+| 工作位置 | `main`（`D0` 全部、`D1-01` 至 `D1-09` 已完成并合入），下一任务为 [D1-10](docs/tasks/D1.md#d1-10) |
+| 上次完成 | 完成 [D1-09](docs/tasks/records/D1-09.md)：实现 200 条采样预览与流式全量剖析、风险遮盖样例及内容/选项绑定缓存失效（F03-T01、F03-T03） |
+| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（47 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
 | 未完成或阻塞 | 无技术阻塞 |
-| 开工后的第一步 | 从 `main` 建 `feat/d1-09-profiler` 分支，实现 200 条预览采样与流式全量字段剖析（缺失、混合类型、前导零、数值范围、日期歧义）、缓存键绑定输入摘要与解析选项及取消保留采样标签（覆盖 F03-T01、F03-T03） |
+| 开工后的第一步 | 从 `main` 建 `feat/d1-10-mapping-keys` 分支，实现规范名/别名精确匹配、一对多冲突强制人工确认、模糊候选建议及全量业务键重复组/无效键统计（覆盖 F03-T02） |
 
 ## 换模型先核对
 
