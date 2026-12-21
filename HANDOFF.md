@@ -1,14 +1,14 @@
 # DataRepro · 接手现场
 
-**下一步**　[D1-14](docs/tasks/D1.md#d1-14) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D1-15 验收数据底座与规则回溯](docs/tasks/D1.md#d1-15) 完成 D1 批次技术验收（覆盖 E01）。
+**下一步**　D0（5 项）与 D1（15 项）全部验收合入 `main`，接下来进入 **D2 离线快照比对**，从 [D2-01 接收离线结果并保留全部行](docs/tasks/D2.md#d2-01) 开始。
 
 | 核对项 | 最近一次已知现场 |
 |---|---|
-| 工作位置 | `main`（`D0` 全部、`D1-01` 至 `D1-14` 已完成并合入），下一任务为 [D1-15](docs/tasks/D1.md#d1-15) |
-| 上次完成 | 完成 [D1-14](docs/tasks/records/D1-14.md)：开放 `datarepro inspect` 串联预检/剖析/规则影响预演，未显式保存不改旧配置、冲突返回退出码 2 |
-| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（59 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
+| 工作位置 | `main`（D0 与 D1 全部 20 项已完成并合入），下一任务为 [D2-01](docs/tasks/D2.md#d2-01) |
+| 上次完成 | 完成 [D1-15](docs/tasks/records/D1-15.md) 阶段技术验收（端到端 E01 通过：预览/全量、两版修订隔离、崩溃锁恢复与源文件不变性） |
+| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（60 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
 | 未完成或阻塞 | 无技术阻塞 |
-| 开工后的第一步 | 从 `main` 建 `feat/d1-15-stage-acceptance` 分支，编写端到端用例 E01（首次打开示例、保存两版映射、重启重开旧运行、核对源文件字节未变与锁恢复）并完成 D1 阶段验收 |
+| 开工后的第一步 | 从 `main` 建 `feat/d2-01-snapshot-ingest` 分支，实现离线结果分批写入 SQLite 暂存库（快照+序号联合主键、业务键非唯一索引保留重复行、区分有效空表与空文件，覆盖 F07-T01、F07-T03） |
 
 ## 换模型先核对
 
