@@ -4,6 +4,7 @@
 
 pub mod artifact_publish;
 pub mod csv_reader;
+pub mod diff_store;
 pub mod hash;
 pub mod input_intake;
 pub mod inspect_service;
