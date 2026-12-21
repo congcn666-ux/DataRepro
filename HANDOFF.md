@@ -1,14 +1,14 @@
 # DataRepro · 接手现场
 
-**下一步**　[D1-11](docs/tasks/D1.md#d1-11) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D1-12 实现规范值和无歧义复合键](docs/tasks/D1.md#d1-12)。
+**下一步**　[D1-12](docs/tasks/D1.md#d1-12) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D1-13 实现独立业务检查与容差](docs/tasks/D1.md#d1-13)。
 
 | 核对项 | 最近一次已知现场 |
 |---|---|
-| 工作位置 | `main`（`D0` 全部、`D1-01` 至 `D1-11` 已完成并合入），下一任务为 [D1-12](docs/tasks/D1.md#d1-12) |
-| 上次完成 | 完成 [D1-11](docs/tasks/records/D1-11.md)：实现声明式比较契约与编译器，精准定位忽略业务键（F04-T03）、重复映射、缺日期格式和键容差冲突 |
-| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（52 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
+| 工作位置 | `main`（`D0` 全部、`D1-01` 至 `D1-12` 已完成并合入），下一任务为 [D1-13](docs/tasks/D1.md#d1-13) |
+| 上次完成 | 完成 [D1-12](docs/tasks/records/D1-12.md)：引入 `rust_decimal` 与 `unicode-normalization`，实现规范值转换、四类空值区分与无歧义复合键 |
+| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（55 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
 | 未完成或阻塞 | 无技术阻塞 |
-| 开工后的第一步 | 从 `main` 建 `feat/d1-12-canonical-values` 分支，引入 `rust_decimal` 与 `unicode-normalization` 实现类型转换、显式规范化、精确十进制舍入/溢出保护、显式日期解析与无歧义长度前缀复合键 |
+| 开工后的第一步 | 从 `main` 建 `feat/d1-13-assertions` 分支，实现两侧独立业务断言（必填/唯一/区间/枚举/数量乘单价等于合计）及精确十进制容差边界判定（覆盖 F04-T01、F04-T02） |
 
 ## 换模型先核对
 
