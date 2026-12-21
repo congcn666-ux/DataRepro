@@ -1,14 +1,14 @@
 # DataRepro · 接手现场
 
-**下一步**　[D1-10](docs/tasks/D1.md#d1-10) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D1-11 编译声明式比较契约](docs/tasks/D1.md#d1-11)。
+**下一步**　[D1-11](docs/tasks/D1.md#d1-11) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D1-12 实现规范值和无歧义复合键](docs/tasks/D1.md#d1-12)。
 
 | 核对项 | 最近一次已知现场 |
 |---|---|
-| 工作位置 | `main`（`D0` 全部、`D1-01` 至 `D1-10` 已完成并合入），下一任务为 [D1-11](docs/tasks/D1.md#d1-11) |
-| 上次完成 | 完成 [D1-10](docs/tasks/records/D1-10.md)：实现规范名/别名匹配、一对多冲突强制人工选择（F03-T02）与全量业务键唯一性/重复组统计 |
-| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（49 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
+| 工作位置 | `main`（`D0` 全部、`D1-01` 至 `D1-11` 已完成并合入），下一任务为 [D1-12](docs/tasks/D1.md#d1-12) |
+| 上次完成 | 完成 [D1-11](docs/tasks/records/D1-11.md)：实现声明式比较契约与编译器，精准定位忽略业务键（F04-T03）、重复映射、缺日期格式和键容差冲突 |
+| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（52 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
 | 未完成或阻塞 | 无技术阻塞 |
-| 开工后的第一步 | 从 `main` 建 `feat/d1-11-rules-compiler` 分支，实现声明式比较契约编译与配置冲突检查（忽略业务键阻断、重复映射、缺日期格式等，覆盖 F04-T03） |
+| 开工后的第一步 | 从 `main` 建 `feat/d1-12-canonical-values` 分支，引入 `rust_decimal` 与 `unicode-normalization` 实现类型转换、显式规范化、精确十进制舍入/溢出保护、显式日期解析与无歧义长度前缀复合键 |
 
 ## 换模型先核对
 

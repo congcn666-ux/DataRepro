@@ -7,6 +7,7 @@ pub mod lifecycle;
 pub mod mapping;
 pub mod profiler;
 pub mod project;
+pub mod rules;
 pub mod tabular;
 
 use serde::{Deserialize, Serialize};
