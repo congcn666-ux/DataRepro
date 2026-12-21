@@ -2,6 +2,7 @@
 //!
 //! 约束：本包不依赖桌面框架、数据库、文件系统、网络、外部进程或系统时钟。
 
+pub mod canonical;
 pub mod contract;
 pub mod lifecycle;
 pub mod mapping;
