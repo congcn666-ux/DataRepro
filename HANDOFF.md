@@ -1,14 +1,14 @@
 # DataRepro · 接手现场
 
-**下一步**　[D1-07](docs/tasks/D1.md#d1-07) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D1-08 保留单元格类型和原行坐标](docs/tasks/D1.md#d1-08)。
+**下一步**　[D1-08](docs/tasks/D1.md#d1-08) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D1-09 生成预览和全量风险统计](docs/tasks/D1.md#d1-09)。
 
 | 核对项 | 最近一次已知现场 |
 |---|---|
-| 工作位置 | `main`（`D0` 全部、`D1-01` 至 `D1-07` 已完成并合入），下一任务为 [D1-08](docs/tasks/D1.md#d1-08) |
-| 上次完成 | 完成 [D1-07](docs/tasks/records/D1-07.md)：引入 `calamine 0.40`/`zip`/`quick-xml`/`rust_xlsxwriter`，实现 OOXML 容器结构预检与公式/外链/宏/合并/隐藏对象阻断定位（F02-T03） |
-| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（43 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
+| 工作位置 | `main`（`D0` 全部、`D1-01` 至 `D1-08` 已完成并合入），下一任务为 [D1-09](docs/tasks/D1.md#d1-09) |
+| 上次完成 | 完成 [D1-08](docs/tasks/records/D1-08.md)：实现 `xlsx_reader` 单元格类型保留、补零格式风险识别（F02-T02）、虚报维度防截断、中间空行保留与取消释放句柄 |
+| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（45 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
 | 未完成或阻塞 | 无技术阻塞 |
-| 开工后的第一步 | 从 `main` 建 `feat/d1-08-xlsx-reader` 分支，实现 XLSX 单元格类型与补零数字格式风险识别、虚报维度防截断、中间空行保留与句柄及时释放（覆盖 F02-T02） |
+| 开工后的第一步 | 从 `main` 建 `feat/d1-09-profiler` 分支，实现 200 条预览采样与流式全量字段剖析（缺失、混合类型、前导零、数值范围、日期歧义）、缓存键绑定输入摘要与解析选项及取消保留采样标签（覆盖 F03-T01、F03-T03） |
 
 ## 换模型先核对
 
