@@ -56,11 +56,17 @@ cargo run --locked -p datarepro-cli -- version --json
 ## 4. 含空格干净目录复测命令
 
 ```powershell
-$dst = Join-Path $env:TEMP ("DataRepro Space Check " + $PID)
-git archive HEAD | tar -x -C $dst # 或复制跟踪文件（不含 target）
-Set-Location $dst
+$dst = Join-Path $env:TEMP ("DataRepro Clean Space " + $PID)
+$tar = "$dst.tar"
+New-Item -ItemType Directory -Path $dst -Force | Out-Null
+git archive --format=tar -o $tar HEAD
+tar -xf $tar -C $dst
+Push-Location $dst
 cargo build --locked
 cargo test --locked
+Pop-Location
+Remove-Item -Force $tar
+Remove-Item -Recurse -Force $dst
 ```
 
 > 仓库严禁提交 `target/`、运行数据库、客户附件及私有日志，仅允许在 `tests/fixtures/synthetic/` 下存放经审核的合成样例。

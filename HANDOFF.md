@@ -1,14 +1,14 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d0-01-workspace` 完成含空格干净目录的 `cargo build --locked` 与 `cargo test --locked` 复测，补齐 [D0-01 记录](docs/tasks/records/D0-01.md) 并验收合入 `main`，随后进入 [D0-02](docs/tasks/D0.md#d0-02)。
+**下一步**　[D0-01](docs/tasks/D0.md#d0-01) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D0-02 独立编制 S0、S1 与手工预期](docs/tasks/D0.md#d0-02)。
 
 | 核对项 | 最近一次已知现场 |
 |---|---|
-| 工作位置 | 分支 `feat/d0-01-workspace`（基于 `fea9fe5`），任务 [D0-01](docs/tasks/D0.md#d0-01) |
-| 上次完成 | 已建立 4-crate Cargo workspace（`datarepro-core`/`app`/`infra`/`cli`）、`rust-toolchain.toml`、`Cargo.lock` 与 [开发说明](docs/dev.md) |
-| 验证边界 | 已在仓库目录通过 `cargo fmt --all -- --check`、`cargo build --locked`、`cargo test --locked`（7 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings`；尚未完成独立含空格干净目录整仓构建测试 |
-| 未完成或阻塞 | 无阻塞，无在途后台进程。待跑独立含空格目录复测并合入 `main` |
-| 开工后的第一步 | 导出当前分支快照到含空格临时目录执行 `cargo build --locked` 和 `cargo test --locked`，核验通过后勾选 D0-01 并合并到 `main` |
+| 工作位置 | `main`（`D0-01` 已完成并合入），下一任务为 [D0-02](docs/tasks/D0.md#d0-02) |
+| 上次完成 | 完成 [D0-01](docs/tasks/records/D0-01.md)：建立 4-crate Cargo workspace、`rust-toolchain.toml`、`Cargo.lock`、[开发说明](docs/dev.md) 及 CLI 冒烟测试 |
+| 验证边界 | 已在仓库目录与独立含空格干净目录通过 `cargo fmt --all -- --check`、`cargo build --locked`、`cargo test --locked`（7 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
+| 未完成或阻塞 | 无阻塞，无在途后台进程 |
+| 开工后的第一步 | 从 `main` 建 `feat/d0-02-fixtures` 分支，建立 `docs/tasks/records/D0-02.md`，独立生成 S0、S1 合成基准样本及手工预期表 |
 
 ## 换模型先核对
 
