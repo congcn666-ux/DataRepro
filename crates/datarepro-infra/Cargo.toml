@@ -7,6 +7,7 @@ license.workspace = true
 
 [dependencies]
 chrono.workspace = true
+csv.workspace = true
 datarepro-app.workspace = true
 datarepro-core.workspace = true
 rusqlite.workspace = true

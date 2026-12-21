@@ -1,14 +1,14 @@
 # DataRepro · 接手现场
 
-**下一步**　[D1-05](docs/tasks/D1.md#d1-05) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D1-06 流式解析 CSV 与逻辑行号](docs/tasks/D1.md#d1-06)。
+**下一步**　[D1-06](docs/tasks/D1.md#d1-06) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D1-07 预检工作簿结构和不支持对象](docs/tasks/D1.md#d1-07)。
 
 | 核对项 | 最近一次已知现场 |
 |---|---|
-| 工作位置 | `main`（`D0` 全部、`D1-01` 至 `D1-05` 已完成并合入），下一任务为 [D1-06](docs/tasks/D1.md#d1-06) |
-| 上次完成 | 完成 [D1-05](docs/tasks/records/D1-05.md)：实现输入字节固定、中文路径只读副本、磁盘空间不足检测及复制中源变动拦截 |
-| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（37 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
+| 工作位置 | `main`（`D0` 全部、`D1-01` 至 `D1-06` 已完成并合入），下一任务为 [D1-07](docs/tasks/D1.md#d1-07) |
+| 上次完成 | 完成 [D1-06](docs/tasks/records/D1-06.md)：引入 `csv 1.4.0` 与 `datarepro_core::tabular`，实现 UTF-8/BOM 流式解析、精确 CRLF/跨行物理行号追踪与反例位置定位（F02-T01） |
+| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（40 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
 | 未完成或阻塞 | 无技术阻塞 |
-| 开工后的第一步 | 从 `main` 建 `feat/d1-06-csv-reader` 分支，引入 `csv` crate 实现 UTF-8/BOM 流式解析、逻辑记录号与物理起止行跟踪、严格表头与列宽校验、保留原文前导零（覆盖 F02-T01） |
+| 开工后的第一步 | 从 `main` 建 `feat/d1-07-xlsx-preflight` 分支，引入 `calamine`、`zip`、`rust_xlsxwriter`（用于测试构造纯净与含公式/外链/合并/多表样本），实现 OOXML 容器结构预检与阻断项定位（覆盖 F02-T03） |
 
 ## 换模型先核对
 
