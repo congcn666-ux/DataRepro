@@ -4,6 +4,7 @@
 
 pub mod contract;
 pub mod lifecycle;
+pub mod profiler;
 pub mod project;
 pub mod tabular;
 
