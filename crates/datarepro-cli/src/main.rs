@@ -8,10 +8,11 @@ use std::process;
 use clap::error::ErrorKind;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use datarepro_app::{engine_info, CommandEnvelope};
-use datarepro_core::contract::ErrorCategory;
+use datarepro_core::contract::{AdapterDiagnostics, ErrorCategory};
 use datarepro_core::project::{ProjectMode, RetentionPolicy};
 use datarepro_core::tabular::CsvReadOptions;
 use datarepro_core::ExitCode;
+use datarepro_infra::compare_service::{run_snapshot_compare, SnapshotCompareRequest};
 use datarepro_infra::inspect_service::{run_inspect, InspectRequest};
 use datarepro_infra::project_store::{ProjectStore, ProjectStoreError};
 
@@ -49,8 +50,8 @@ enum Commands {
     },
     /// 检查与剖析输入文件及规则影响预演
     Inspect(InspectCliArgs),
-    /// 执行双快照或双版本导入比对（D2-07 / D3-08 开放）
-    Compare(StubArgs),
+    /// 执行双快照或双版本导入比对（D2-07 开放双快照模式，D3-08 扩展双导入）
+    Compare(CompareCliArgs),
     /// 导出离线 HTML / JSON 报告（D2-09 开放）
     Report(StubArgs),
     /// 对选定差异目标执行自动行级约简（D4-11 开放）
@@ -134,6 +135,37 @@ struct InspectCliArgs {
 }
 
 #[derive(Debug, Args)]
+struct CompareCliArgs {
+    /// 项目目录路径（需先通过 project init 初始化）
+    #[arg(long)]
+    project: PathBuf,
+    /// 基准侧（左侧 / A）结果快照文件（CSV 或纯值 XLSX）
+    #[arg(long)]
+    left: PathBuf,
+    /// 待测侧（右侧 / B）结果快照文件（CSV 或纯值 XLSX）
+    #[arg(long)]
+    right: PathBuf,
+    /// 比较契约 JSON 文件路径（与 --profile-id/--revision 二选一）
+    #[arg(long)]
+    contract: Option<PathBuf>,
+    /// 已在项目内冻结的规则配置 ID
+    #[arg(long)]
+    profile_id: Option<String>,
+    /// 已在项目内冻结的规则修订号
+    #[arg(long)]
+    revision: Option<u32>,
+    /// 基准侧版本标签
+    #[arg(long, default_value = "baseline-A")]
+    baseline_label: String,
+    /// 待测侧版本标签
+    #[arg(long, default_value = "candidate-B")]
+    candidate_label: String,
+    /// 请求自动约简（离线双快照模式显式禁用，传入将返回退出码 2）
+    #[arg(long, default_value_t = false)]
+    reduce: bool,
+}
+
+#[derive(Debug, Args)]
 struct StubArgs {
     /// 透传参数（当前尚未开放，仅用于准确拦截并返回未启用提示）
     #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
@@ -170,7 +202,7 @@ fn execute(args: &[OsString], stdout: &mut impl Write, stderr: &mut impl Write) 
         None | Some(Commands::Version) => engine_info(),
         Some(Commands::Project { action }) => handle_project(action),
         Some(Commands::Inspect(args)) => handle_inspect(args),
-        Some(Commands::Compare(_)) => not_enabled("compare", "D2-07"),
+        Some(Commands::Compare(args)) => handle_compare(args),
         Some(Commands::Report(_)) => not_enabled("report", "D2-09"),
         Some(Commands::Reduce(_)) => not_enabled("reduce", "D4-11"),
         Some(Commands::Case(_)) => not_enabled("case", "D5-03"),
@@ -191,6 +223,56 @@ fn not_enabled(command: &str, milestone: &str) -> CommandEnvelope {
         None,
         false,
     )
+}
+
+fn handle_compare(args: CompareCliArgs) -> CommandEnvelope {
+    let req = SnapshotCompareRequest {
+        project_dir: args.project,
+        left_path: args.left,
+        right_path: args.right,
+        contract_path: args.contract,
+        profile_id: args.profile_id,
+        profile_revision: args.revision,
+        baseline_label: args.baseline_label,
+        candidate_label: args.candidate_label,
+        request_reduce: args.reduce,
+        csv_options: CsvReadOptions::default(),
+    };
+
+    match run_snapshot_compare(&req) {
+        Ok(result) => {
+            let error = match result.exit_label {
+                ExitCode::Ok | ExitCode::BusinessFailure | ExitCode::Incomplete => None,
+                ExitCode::ExecutionError => Some(AdapterDiagnostics {
+                    category: ErrorCategory::ExecutionFailed,
+                    message: result.summary_message.clone(),
+                    retryable: false,
+                    truncated_detail: None,
+                }),
+                ExitCode::InvalidInput => Some(AdapterDiagnostics {
+                    category: ErrorCategory::InvalidInput,
+                    message: result.summary_message.clone(),
+                    retryable: false,
+                    truncated_detail: None,
+                }),
+            };
+            CommandEnvelope::with_data_and_exit(
+                "compare",
+                result.exit_label,
+                result.summary_message.clone(),
+                &result,
+                error,
+            )
+        }
+        Err(fail) => CommandEnvelope::err(
+            "compare",
+            fail.exit_code,
+            fail.category,
+            fail.summary,
+            fail.detail,
+            false,
+        ),
+    }
 }
 
 fn handle_inspect(args: InspectCliArgs) -> CommandEnvelope {

@@ -1,14 +1,14 @@
 # DataRepro · 接手现场
 
-**下一步**　[D2-06](docs/tasks/D2.md#d2-06) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D2-07 开放双快照 compare 与退出码](docs/tasks/D2.md#d2-07)。
+**下一步**　[D2-07](docs/tasks/D2.md#d2-07) 已验收合入 `main`，接下来从 `main` 创建任务分支开始 [D2-08 统一摘要模型和默认遮盖](docs/tasks/D2.md#d2-08)。
 
 | 核对项 | 最近一次已知现场 |
 |---|---|
-| 工作位置 | `main`（D0、D1 全部及 D2-01 至 D2-06 已完成并合入），下一任务为 [D2-07](docs/tasks/D2.md#d2-07) |
-| 上次完成 | 完成 [D2-06](docs/tasks/records/D2-06.md)：实现运行级 `diffs.sqlite` 确定性 `diff_id` 落盘、类别/字段/键筛选与筛选绑定游标分页（默认 100、上限 500、501 项无重漏验证） |
-| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（71 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
+| 工作位置 | `main`（D0、D1 全部及 D2-01 至 D2-07 已完成并合入），下一任务为 [D2-08](docs/tasks/D2.md#d2-08) |
+| 上次完成 | 完成 [D2-07](docs/tasks/records/D2-07.md)：开放 `datarepro compare` 双快照比较入口、禁用快照约简、落实 0/1/2/3/4 退出码与失败侧零假缺失（F16-T02） |
+| 验证边界 | 已通过 `cargo fmt --all -- --check`、`cargo test --locked`（72 条全过）和 `cargo clippy --workspace --all-targets --locked -- -D warnings` |
 | 未完成或阻塞 | 无技术阻塞 |
-| 开工后的第一步 | 从 `main` 建 `feat/d2-07-compare-cli` 分支，开放 `datarepro compare` 双快照比较入口（禁用快照约简），落实精确退出码（0/1/2/3/4）与失败侧不产生假缺失，并验证 F16-T02 |
+| 开工后的第一步 | 从 `main` 建 `feat/d2-08-report-summary-masking` 分支，基于 `CompareManifest` 与 `DiffStore` 构建默认遮盖的统一报告摘要模型（报告内稳定键别名，默认绝不泄露原值、绝对路径与原始日志），验证 F15-T01 敏感标记扫描 |
 
 ## 换模型先核对
 

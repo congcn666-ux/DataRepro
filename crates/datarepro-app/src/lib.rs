@@ -55,6 +55,28 @@ impl CommandEnvelope {
         }
     }
 
+    /// 构造带结构化数据与精确业务退出码（如 0/1/3/4）的结果信封。
+    pub fn with_data_and_exit<T: Serialize>(
+        command: impl Into<String>,
+        exit_label: ExitCode,
+        summary: impl Into<String>,
+        payload: &T,
+        error: Option<AdapterDiagnostics>,
+    ) -> Self {
+        let data = serde_json::to_value(payload).ok();
+        Self {
+            protocol: NegotiatedVersion(ProtocolVersion::v1()),
+            request_id: format!("req_{}", Uuid::new_v4().simple()),
+            command: command.into(),
+            ok: exit_label == ExitCode::Ok,
+            exit_code: exit_label.as_i32(),
+            exit_label,
+            summary: summary.into(),
+            data,
+            error,
+        }
+    }
+
     /// 构造带明确退出码与结构化诊断的失败信封。
     pub fn err(
         command: impl Into<String>,
