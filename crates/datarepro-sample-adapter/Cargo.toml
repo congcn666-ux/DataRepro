@@ -22,6 +22,10 @@ path = "src/bin/java_wrapper.rs"
 name = "datarepro-s3-adapter"
 path = "src/bin/datarepro-s3-adapter.rs"
 
+[[bin]]
+name = "datarepro-baseline-probe"
+path = "src/bin/datarepro-baseline-probe.rs"
+
 [dependencies]
 chrono.workspace = true
 datarepro-core.workspace = true
