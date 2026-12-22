@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D5-07](docs/tasks/records/D5-07.md) 在 feat/d5-07-local-ci。复核 PR #33 中文路径修复与全量回归，检查产物。
+**下一步**　[D5-07](docs/tasks/records/D5-07.md) 在 feat/d5-07-local-ci。PR #33 合入 main，回归与产物通过。下一步核对 D5-08 的 E13 证据。
 
 ## 换模型先核对
 
