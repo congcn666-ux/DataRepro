@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D6-03](docs/tasks/records/D6-03.md) 在 feat/d6-03-inspect。本地窗口与 inspect 冒烟已通过，提交后开 PR，远端检查通过再合并。
+**下一步**　[D6-03](docs/tasks/records/D6-03.md) 已在 feat/d6-03-inspect 验收，PR #37 远端检查通过。合并后从 main 开始 [D6-04](docs/tasks/D6.md#d6-04)。
 
 ## 换模型先核对
 
