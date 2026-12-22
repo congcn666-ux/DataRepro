@@ -1,7 +1,12 @@
 //! 一次调用独占一个目录。输入只读，种子允许导入器原地修改。
+use crate::adapter_registry::{AdapterFormat, AdapterRef, AdapterRegistry, RegistryError};
 use crate::hash::sha256_file_prefixed;
 use chrono::{DateTime, Utc};
 use datarepro_core::contract::{AdapterRequest, NegotiatedVersion, ProtocolVersion};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    process::{Command, Stdio},
+};
 use std::{
     fs::{self, File},
     io::{self, Write},
@@ -12,6 +17,8 @@ use uuid::Uuid;
 
 #[derive(Debug, Error)]
 pub enum InvocationError {
+    #[error(transparent)]
+    Registry(#[from] RegistryError),
     #[error("调用参数无效：{0}")]
     Invalid(&'static str),
     #[error("{0}与冻结摘要不一致，拒绝继续")]
@@ -177,5 +184,115 @@ impl InvocationWorkspace {
     }
     pub fn seed_digest(&self) -> &str {
         &self.seed_digest
+    }
+}
+
+/// 可留档的调用起点，只记录变量名，不记录传入的测试值。
+#[derive(serde::Serialize)]
+struct InitialConditions<'a> {
+    invocation_id: &'a str,
+    adapter: &'a AdapterRef,
+    input_digest: &'a str,
+    seed_digest: &'a str,
+    locale: &'static str,
+    timezone: &'static str,
+    random_seed: u64,
+    allowed_env: &'a BTreeSet<String>,
+    provided_names: Vec<&'a String>,
+    limitations: [&'static str; 3],
+}
+
+impl InvocationWorkspace {
+    /// 仅接收调用端显式给出的本地测试变量，项目不得指定这些值。
+    /// 生成命令后保留调用起点文件，禁止复用该目录准备第二次启动。
+    pub fn prepare_command(
+        &self,
+        reference: &AdapterRef,
+        random_seed: u64,
+        test_env: &BTreeMap<String, String>,
+    ) -> Result<Command, InvocationError> {
+        let adapter = AdapterRegistry::resolve_user(reference)?;
+        let spec = &adapter.registration.spec;
+        if !spec.supports_reset {
+            return Err(InvocationError::Invalid(
+                "适配器未声明可重置，仅支持离线快照",
+            ));
+        }
+        let format = if self.request.input_path.ends_with(".csv") {
+            AdapterFormat::Csv
+        } else {
+            AdapterFormat::Xlsx
+        };
+        if !spec.formats.contains(&format) {
+            return Err(InvocationError::Invalid("适配器未登记该输入格式"));
+        }
+        let mut names = BTreeSet::new();
+        for (name, value) in test_env {
+            let key = name.to_ascii_uppercase();
+            if !spec.allowed_env.contains(name)
+                || key.starts_with("DATAREPRO_")
+                || matches!(
+                    key.as_str(),
+                    "SYSTEMROOT" | "TEMP" | "TMP" | "TMPDIR" | "TZ" | "LANG" | "LC_ALL" | "PATH"
+                )
+                || !names.insert(key)
+                || value.contains('\0')
+            {
+                return Err(InvocationError::Invalid(
+                    "测试变量未登记、重复或占用保留名称",
+                ));
+            }
+        }
+        let req: AdapterRequest = serde_json::from_slice(&fs::read(self.request_path())?)?;
+        if req != self.request {
+            return Err(InvocationError::Changed("请求清单"));
+        }
+        for (path, digest, label) in [
+            (&req.input_path, &self.input_digest, "输入副本"),
+            (&req.seed_ref, &self.seed_digest, "种子副本"),
+        ] {
+            if sha256_file_prefixed(Path::new(path)).map_err(|_| InvocationError::Digest(label))?
+                != *digest
+            {
+                return Err(InvocationError::Changed(label));
+            }
+        }
+        let start = InitialConditions {
+            invocation_id: &req.invocation_id,
+            adapter: reference,
+            input_digest: &self.input_digest,
+            seed_digest: &self.seed_digest,
+            locale: "C",
+            timezone: "UTC",
+            random_seed,
+            allowed_env: &spec.allowed_env,
+            provided_names: test_env.keys().collect(),
+            limitations: [
+                "系统时钟与进程调度无法冻结",
+                "区域、时区与随机种子需导入器遵守环境约定",
+                "测试收件箱不能阻止受信程序访问外部服务",
+            ],
+        };
+        let mut cmd = Command::new(adapter.executable);
+        cmd.current_dir(&req.work_dir)
+            .stdin(Stdio::null())
+            .env_clear();
+        #[cfg(windows)]
+        if let Some(root) = std::env::var_os("SystemRoot") {
+            cmd.env("SystemRoot", root);
+        }
+        for key in ["TEMP", "TMP", "TMPDIR"] {
+            cmd.env(key, self.root.join("tmp"));
+        }
+        cmd.env("TZ", start.timezone)
+            .env("LANG", start.locale)
+            .env("LC_ALL", start.locale)
+            .env("DATAREPRO_RANDOM_SEED", random_seed.to_string())
+            .env("DATAREPRO_TEST_INBOX", self.root.join("inbox"))
+            .envs(test_env);
+        let mut file = File::create_new(self.root.join("initial.json"))?;
+        file.write_all(&serde_json::to_vec_pretty(&start)?)?;
+        file.sync_all()?;
+        Ok(cmd)
     }
 }
