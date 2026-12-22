@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod bridge;
+mod inspect;
 mod progress;
 use tauri::Manager;
 
@@ -25,7 +26,9 @@ fn main() {
         std::fs::create_dir_all(&dir)?;
         let journal =
             progress::Journal::open(&dir.join("progress.sqlite")).map_err(std::io::Error::other)?;
-        app.manage(std::sync::Mutex::new(bridge::Bridge::new(journal)));
+        app.manage(std::sync::Arc::new(std::sync::Mutex::new(
+            bridge::Bridge::new(journal),
+        )));
         Ok(())
     });
     #[cfg(not(all(feature = "smoke", debug_assertions)))]

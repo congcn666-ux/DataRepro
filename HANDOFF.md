@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D6-03](docs/tasks/records/D6-03.md) 在 feat/d6-03-inspect，先接入只读 inspect 与受信文件标识，再做后台进度及历史恢复。
+**下一步**　[D6-03](docs/tasks/records/D6-03.md) 在 feat/d6-03-inspect。已接入受信 inspect 与历史补读，接着做取消释放、中断不重发和窗口验证。
 
 ## 换模型先核对
 

@@ -1,16 +1,36 @@
+use crate::inspect::Selection;
 use crate::progress::Journal;
 use datarepro_app::CommandEnvelope;
 use datarepro_core::{
     contract::{EnvelopeRequest, ErrorCategory, RunEventKind},
     ExitCode,
 };
+use serde::Deserialize;
 use serde_json::{json, Value};
-use std::{collections::HashMap, sync::Mutex};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+};
 use tauri::ipc::Channel;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InspectParams {
+    artifact_id: String,
+    #[serde(default)]
+    full_scan: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RunRef {
+    run_id: String,
+}
 
 pub struct Bridge {
     pub db: Journal,
     listeners: HashMap<String, (String, Channel<Value>)>,
+    selection: Selection,
 }
 
 impl Bridge {
@@ -18,7 +38,11 @@ impl Bridge {
         Self {
             db,
             listeners: HashMap::new(),
+            selection: Selection::default(),
         }
+    }
+    pub fn register(&mut self, path: std::path::PathBuf) -> Result<String, String> {
+        self.selection.register(path)
     }
     pub fn emit(
         &mut self,
@@ -83,21 +107,134 @@ impl Bridge {
                 }
                 Ok(page)
             }
+            "inspect_result" => {
+                let run: RunRef =
+                    serde_json::from_value(req.params.clone()).map_err(|_| "缺少运行标识")?;
+                let data = self.db.load_result(&run.run_id)?;
+                let mut response = CommandEnvelope::ok("inspect_result", "已读取检查结果", &data);
+                response.request_id.clone_from(&req.request_id);
+                Ok(response)
+            }
             _ => Err("未登记的桌面操作".into()),
         }
     }
+
+    pub fn start_inspect(
+        shared: &Arc<Mutex<Self>>,
+        req: &EnvelopeRequest,
+        channel: Channel<Value>,
+    ) -> Result<CommandEnvelope, String> {
+        if req.protocol.0.major != 1
+            || req.request_id.trim().is_empty()
+            || req.request_id.len() > 128
+        {
+            return Err("无效版本或请求标识".into());
+        }
+        let params: InspectParams =
+            serde_json::from_value(req.params.clone()).map_err(|_| "无效检查参数")?;
+        let (run, inspect_req) = {
+            let mut bridge = shared.lock().map_err(|_| "进度存储不可用")?;
+            let inspect_req = bridge
+                .selection
+                .request(&params.artifact_id, params.full_scan)?;
+            let run = format!("run_{}", uuid::Uuid::new_v4().simple());
+            bridge
+                .listeners
+                .insert(run.clone(), (req.request_id.clone(), channel));
+            bridge.emit(&run, RunEventKind::Started, "start", None)?;
+            (run, inspect_req)
+        };
+        let worker = Arc::clone(shared);
+        let run_id = run.clone();
+        std::thread::spawn(move || {
+            let outcome = crate::inspect::inspect(&inspect_req);
+            if let Ok(mut bridge) = worker.lock() {
+                match outcome {
+                    Ok(report) => {
+                        let saved = bridge
+                            .db
+                            .save_result(&run_id, &crate::inspect::summary(&report))
+                            .and_then(|_| {
+                                bridge.emit(
+                                    &run_id,
+                                    RunEventKind::PreflightDone,
+                                    "inspected",
+                                    None,
+                                )?;
+                                bridge.emit(&run_id, RunEventKind::Terminal, "terminal", Some(0))
+                            });
+                        if saved.is_err() {
+                            let _ = bridge.emit(
+                                &run_id,
+                                RunEventKind::Terminal,
+                                "failed",
+                                Some(ExitCode::ExecutionError.as_i32()),
+                            );
+                        }
+                    }
+                    Err(fail) => {
+                        let _ = bridge.emit(
+                            &run_id,
+                            RunEventKind::Terminal,
+                            "failed",
+                            Some(fail.exit_code.as_i32()),
+                        );
+                    }
+                }
+            }
+        });
+        let mut response = CommandEnvelope::ok("inspect", "已开始检查", &json!({"run_id": run}));
+        response.request_id.clone_from(&req.request_id);
+        Ok(response)
+    }
+}
+
+fn pick_input(
+    shared: &Arc<Mutex<Bridge>>,
+    req: &EnvelopeRequest,
+) -> Result<CommandEnvelope, String> {
+    if req.protocol.0.major != 1 || req.request_id.trim().is_empty() || req.request_id.len() > 128 {
+        return Err("无效版本或请求标识".into());
+    }
+    if req.params.as_object().is_none_or(|p| !p.is_empty()) {
+        return Err("选择文件不接受路径参数".into());
+    }
+    let path = crate::inspect::pick_file()?;
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or("无法读取所选文件名")?
+        .to_string();
+    let artifact_id = shared
+        .lock()
+        .map_err(|_| "进度存储不可用")?
+        .register(path)?;
+    let mut response = CommandEnvelope::ok(
+        "pick_input",
+        "已登记所选文件",
+        &json!({"artifact_id": artifact_id, "file_name": file_name}),
+    );
+    response.request_id.clone_from(&req.request_id);
+    Ok(response)
 }
 
 #[tauri::command]
 pub fn dispatch(
     req: EnvelopeRequest,
     channel: Channel<Value>,
-    state: tauri::State<'_, Mutex<Bridge>>,
+    state: tauri::State<'_, Arc<Mutex<Bridge>>>,
 ) -> CommandEnvelope {
-    let result = state
-        .lock()
-        .map_err(|_| "进度存储不可用".into())
-        .and_then(|mut b| b.execute(&req, Some(channel)));
+    let shared = Arc::clone(state.inner());
+    let result = if req.operation == "inspect" {
+        Bridge::start_inspect(&shared, &req, channel)
+    } else if req.operation == "pick_input" {
+        pick_input(&shared, &req)
+    } else {
+        shared
+            .lock()
+            .map_err(|_| "进度存储不可用".into())
+            .and_then(|mut b| b.execute(&req, Some(channel)))
+    };
     result.unwrap_or_else(|message| {
         let mut response = CommandEnvelope::err(
             req.operation,
@@ -176,5 +313,164 @@ mod tests {
             .unwrap();
         let page = b.execute(&request("status"), None).unwrap().data.unwrap();
         assert_eq!(page["events"][1]["payload"]["exit_code"], 3);
+    }
+
+    fn dummy_channel() -> Channel<Value> {
+        Channel::new(|_| Ok(()))
+    }
+
+    fn wait_terminal(shared: &Arc<Mutex<Bridge>>, run: &str) -> Value {
+        for _ in 0..200 {
+            let page = shared
+                .lock()
+                .unwrap()
+                .execute(
+                    &serde_json::from_value(json!({
+                        "operation":"status","protocol":1,"request_id":"wait",
+                        "params":{"run_id":run,"after":0,"limit":10}
+                    }))
+                    .unwrap(),
+                    None,
+                )
+                .unwrap()
+                .data
+                .unwrap();
+            if page["terminal"] == true {
+                return page;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        panic!("检查未在时限内结束");
+    }
+
+    #[test]
+    fn background_inspect_uses_selected_artifact_and_rejects_paths() {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/synthetic/s0/s0_left.csv");
+        let shared = Arc::new(Mutex::new(Bridge::new(
+            Journal::open(std::path::Path::new(":memory:")).unwrap(),
+        )));
+        let inspect = |params: Value| {
+            serde_json::from_value::<EnvelopeRequest>(json!({
+                "operation":"inspect","protocol":1,"request_id":"inspect-1","params":params
+            }))
+            .unwrap()
+        };
+        assert!(Bridge::start_inspect(
+            &shared,
+            &inspect(json!({"artifact_id": path.to_string_lossy(), "full_scan": true})),
+            dummy_channel()
+        )
+        .is_err());
+        assert!(Bridge::start_inspect(
+            &shared,
+            &inspect(json!({"path": path.to_string_lossy(), "full_scan": true})),
+            dummy_channel()
+        )
+        .is_err());
+        let id = shared.lock().unwrap().register(path).unwrap();
+        let started = Bridge::start_inspect(
+            &shared,
+            &inspect(json!({"artifact_id": id, "full_scan": true})),
+            dummy_channel(),
+        )
+        .unwrap();
+        let run = started.data.unwrap()["run_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let page = wait_terminal(&shared, &run);
+        assert_eq!(
+            page["events"].as_array().unwrap().last().unwrap()["payload"]["exit_code"],
+            0
+        );
+        let result = shared
+            .lock()
+            .unwrap()
+            .execute(
+                &serde_json::from_value(json!({
+                    "operation":"inspect_result","protocol":1,"request_id":"read",
+                    "params":{"run_id": run}
+                }))
+                .unwrap(),
+                None,
+            )
+            .unwrap()
+            .data
+            .unwrap();
+        assert_eq!(result["scanned_rows"], 10);
+        assert_eq!(result["column_count"], 6);
+        assert!(shared
+            .lock()
+            .unwrap()
+            .execute(
+                &serde_json::from_value::<EnvelopeRequest>(json!({
+                    "operation":"exec","protocol":1,"request_id":"bad","params":{}
+                }))
+                .unwrap(),
+                None
+            )
+            .is_err());
+    }
+
+    #[test]
+    fn reopen_reads_inspect_history_without_restarting() {
+        let db_path = std::env::temp_dir().join(format!("{}.sqlite", uuid::Uuid::new_v4()));
+        let csv = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/synthetic/s0/s0_left.csv");
+        let run = {
+            let shared = Arc::new(Mutex::new(Bridge::new(Journal::open(&db_path).unwrap())));
+            let id = shared.lock().unwrap().register(csv).unwrap();
+            let started = Bridge::start_inspect(
+                &shared,
+                &serde_json::from_value(json!({
+                    "operation":"inspect","protocol":1,"request_id":"inspect-2",
+                    "params":{"artifact_id": id, "full_scan": true}
+                }))
+                .unwrap(),
+                dummy_channel(),
+            )
+            .unwrap();
+            let run = started.data.unwrap()["run_id"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            wait_terminal(&shared, &run);
+            run
+        };
+        let shared = Arc::new(Mutex::new(Bridge::new(Journal::open(&db_path).unwrap())));
+        let result = shared
+            .lock()
+            .unwrap()
+            .execute(
+                &serde_json::from_value(json!({
+                    "operation":"inspect_result","protocol":1,"request_id":"history",
+                    "params":{"run_id": run}
+                }))
+                .unwrap(),
+                None,
+            )
+            .unwrap()
+            .data
+            .unwrap();
+        assert_eq!(result["scanned_rows"], 10);
+        let page = shared
+            .lock()
+            .unwrap()
+            .execute(
+                &serde_json::from_value(json!({
+                    "operation":"status","protocol":1,"request_id":"history-status",
+                    "params":{"run_id": run, "after": 0, "limit": 10}
+                }))
+                .unwrap(),
+                None,
+            )
+            .unwrap()
+            .data
+            .unwrap();
+        assert_eq!(page["terminal"], true);
+        assert_eq!(page["last_seq"], 3);
+        drop(shared);
+        std::fs::remove_file(db_path).unwrap();
     }
 }
