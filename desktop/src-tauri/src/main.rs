@@ -3,6 +3,7 @@
 mod bridge;
 mod inspect;
 mod progress;
+mod project;
 use tauri::Manager;
 
 #[cfg(all(feature = "smoke", debug_assertions))]
@@ -61,7 +62,7 @@ fn main() {
         let journal =
             progress::Journal::open(&dir.join("progress.sqlite")).map_err(std::io::Error::other)?;
         app.manage(std::sync::Arc::new(std::sync::Mutex::new(
-            bridge::Bridge::new(journal),
+            bridge::Bridge::with_trial_root(journal, dir.join("trial")),
         )));
         Ok(())
     });

@@ -25,13 +25,18 @@ impl Selection {
         Ok(id)
     }
 
-    pub fn request(&self, id: &str, full: bool) -> Result<InspectRequest, String> {
+    pub fn path(&self, id: &str) -> Result<PathBuf, String> {
         let path = self.0.get(id).ok_or("未选择此制品")?;
         if path.canonicalize().ok().as_ref() != Some(path) {
             return Err("所选制品已变更，请重新选择".into());
         }
+        Ok(path.clone())
+    }
+
+    pub fn request(&self, id: &str, full: bool) -> Result<InspectRequest, String> {
+        let path = self.path(id)?;
         Ok(InspectRequest {
-            input_path: path.clone(),
+            input_path: path,
             project_dir: None,
             contract_path: None,
             full_scan: full,
