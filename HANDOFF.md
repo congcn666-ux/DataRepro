@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d3-08-dual-compare` 继续 [D3-08](docs/tasks/records/D3-08.md)。S1 双导入计数与模式互斥已通过，下一步全量回归并验收。
+**下一步**　[D3-08](docs/tasks/records/D3-08.md) 在 `feat/d3-08-dual-compare` 通过本地验收（94 条常规测试、S1 双导入 998/1/1、快照互斥、失败侧零假缺失、格式及严格 Clippy）。核对合入后从 main 开始 [D3-09](docs/tasks/D3.md#d3-09)。
 
 ## 换模型先核对
 
