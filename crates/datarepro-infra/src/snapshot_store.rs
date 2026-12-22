@@ -109,7 +109,10 @@ pub struct StoredSnapshotRecord {
     pub key_error: Option<String>,
     pub canonical_fields: BTreeMap<String, CanonicalValue>,
     pub raw_fields: BTreeMap<String, String>,
+    /// 兼容字段：适配器给出的第一条来源；没有来源时保留旧的序号回退。
     pub source_ref: SourceRef,
+    /// 适配器或离线读取实际给出的全部来源。空数组表示没有直接来源，不得当成已定位。
+    pub source_refs: Vec<SourceRef>,
 }
 
 /// 离线快照接收错误。
@@ -343,8 +346,8 @@ impl SnapshotStore {
             let mut insert_rec = tx.prepare_cached(
                 "INSERT INTO snapshot_records (
                     snapshot_id, ordinal, key_token, key_valid, key_error,
-                    canonical_json, raw_json, source_ref_json
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    canonical_json, raw_json, source_ref_json, source_refs_json
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             )?;
             let mut insert_fail = tx.prepare_cached(
                 "INSERT INTO snapshot_assertion_failures (
@@ -434,6 +437,7 @@ impl SnapshotStore {
                     physical_end_row: row.physical_end_row,
                     origin_row: Some(row.logical_row),
                 };
+                let source_refs = vec![source_ref.clone()];
 
                 insert_rec.execute(params![
                     snapshot_id,
@@ -444,6 +448,7 @@ impl SnapshotStore {
                     serde_json::to_string(&canonical_fields)?,
                     serde_json::to_string(&raw_fields)?,
                     serde_json::to_string(&source_ref)?,
+                    serde_json::to_string(&source_refs)?,
                 ])?;
 
                 if !compiled.contract.assertions.is_empty() {
@@ -611,7 +616,7 @@ impl SnapshotStore {
     ) -> Result<Vec<StoredSnapshotRecord>, SnapshotIngestError> {
         let mut stmt = self.conn.prepare(
             "SELECT snapshot_id, ordinal, key_token, key_valid, key_error,
-                    canonical_json, raw_json, source_ref_json
+                    canonical_json, raw_json, source_ref_json, source_refs_json
              FROM snapshot_records
              WHERE snapshot_id = ?1 AND key_valid = 1 AND key_token = ?2
              ORDER BY ordinal ASC",
@@ -626,12 +631,14 @@ impl SnapshotStore {
                 r.get::<_, String>(5)?,
                 r.get::<_, String>(6)?,
                 r.get::<_, String>(7)?,
+                r.get::<_, Option<String>>(8)?,
             ))
         })?;
 
         let mut out = Vec::new();
         for item in rows {
             let r = item?;
+            let (source_ref, source_refs) = decode_stored_sources(&r.7, r.8.as_deref())?;
             out.push(StoredSnapshotRecord {
                 snapshot_id: r.0,
                 ordinal: r.1,
@@ -640,7 +647,8 @@ impl SnapshotStore {
                 key_error: r.4,
                 canonical_fields: serde_json::from_str(&r.5)?,
                 raw_fields: serde_json::from_str(&r.6)?,
-                source_ref: serde_json::from_str(&r.7)?,
+                source_ref,
+                source_refs,
             });
         }
         Ok(out)
@@ -697,8 +705,8 @@ impl SnapshotStore {
             let mut insert_rec = tx.prepare_cached(
                 "INSERT INTO snapshot_records (
                     snapshot_id, ordinal, key_token, key_valid, key_error,
-                    canonical_json, raw_json, source_ref_json
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    canonical_json, raw_json, source_ref_json, source_refs_json
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             )?;
             let mut insert_fail = tx.prepare_cached(
                 "INSERT INTO snapshot_assertion_failures (
@@ -775,7 +783,8 @@ impl SnapshotStore {
                         }
                     }
                 };
-                let source_ref = record.source_refs.first().cloned().unwrap_or(SourceRef {
+                let source_refs = record.source_refs;
+                let source_ref = source_refs.first().cloned().unwrap_or(SourceRef {
                     sheet: None,
                     logical_row: record.ordinal,
                     physical_start_row: record.ordinal,
@@ -791,6 +800,7 @@ impl SnapshotStore {
                     serde_json::to_string(&canonical_fields)?,
                     serde_json::to_string(&raw_fields)?,
                     serde_json::to_string(&source_ref)?,
+                    serde_json::to_string(&source_refs)?,
                 ])?;
                 if !compiled.contract.assertions.is_empty() {
                     assertion_batch.push(CanonicalRecord {
@@ -939,6 +949,7 @@ fn init_snapshot_schema(conn: &Connection) -> Result<(), rusqlite::Error> {
             canonical_json TEXT NOT NULL,
             raw_json TEXT NOT NULL,
             source_ref_json TEXT NOT NULL,
+            source_refs_json TEXT,
             PRIMARY KEY (snapshot_id, ordinal),
             FOREIGN KEY(snapshot_id) REFERENCES snapshots(snapshot_id)
         );
@@ -959,5 +970,39 @@ fn init_snapshot_schema(conn: &Connection) -> Result<(), rusqlite::Error> {
 
         CREATE INDEX IF NOT EXISTS idx_snapshot_assertions_sid
             ON snapshot_assertion_failures(snapshot_id, ordinal);",
-    )
+    )?;
+    ensure_source_refs_column(conn)
+}
+
+fn ensure_source_refs_column(conn: &Connection) -> Result<(), rusqlite::Error> {
+    let exists: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM pragma_table_info('snapshot_records') WHERE name = 'source_refs_json'",
+        [],
+        |r| r.get(0),
+    )?;
+    if exists == 0 {
+        conn.execute(
+            "ALTER TABLE snapshot_records ADD COLUMN source_refs_json TEXT",
+            [],
+        )?;
+    }
+    conn.execute(
+        "UPDATE snapshot_records
+         SET source_refs_json = '[' || source_ref_json || ']'
+         WHERE source_refs_json IS NULL OR source_refs_json = ''",
+        [],
+    )?;
+    Ok(())
+}
+
+fn decode_stored_sources(
+    source_ref_json: &str,
+    source_refs_json: Option<&str>,
+) -> Result<(SourceRef, Vec<SourceRef>), SnapshotIngestError> {
+    let source_ref: SourceRef = serde_json::from_str(source_ref_json)?;
+    let source_refs = match source_refs_json {
+        Some(raw) if !raw.is_empty() => serde_json::from_str(raw)?,
+        _ => vec![source_ref.clone()],
+    };
+    Ok((source_ref, source_refs))
 }

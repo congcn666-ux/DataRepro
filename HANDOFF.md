@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d4-01-source-trace` 继续 [D4-01](docs/tasks/records/D4-01.md)。从 6d7491b 开工。下一步让快照记录保留全部来源行。
+**下一步**　在 `feat/d4-01-source-trace` 继续 [D4-01](docs/tasks/records/D4-01.md)。快照已保留全部来源行。下一步实现直接证据、精确键推断和未知三类追踪。
 
 ## 换模型先核对
 
