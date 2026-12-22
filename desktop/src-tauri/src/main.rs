@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod progress;
+
 #[cfg(all(feature = "smoke", debug_assertions))]
 #[tauri::command]
 fn smoke_ready(window: tauri::WebviewWindow, heading: String, status: String) {

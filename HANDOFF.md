@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D6-02](docs/tasks/records/D6-02.md) 在 feat/d6-02-channel，先复用共享信封与事件，测试分页、版本和请求关联。
+**下一步**　[D6-02](docs/tasks/records/D6-02.md) 在 feat/d6-02-channel。记录层已测，接入 Tauri 命令与 Channel。
 
 ## 换模型先核对
 
