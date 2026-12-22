@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D5-01](docs/tasks/records/D5-01.md) 已在 `feat/d5-01-case-expectation` 开工，起点 28729d5。D4-14 已合入 main。先实现正向预期冻结：只接收独立复验稳定样本，S1 须含两条独立货号与正确数量。
+**下一步**　[D5-01](docs/tasks/records/D5-01.md) 在 `feat/d5-01-case-expectation`。核心冻结判定已通过。下一步从真实 S1 约简样本提取两条独立货号与数量，并覆盖未复验和冲突基准拒绝路径。
 
 ## 换模型先核对
 
