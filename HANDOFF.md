@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D5-07](docs/tasks/records/D5-07.md) 在 feat/d5-07-local-ci。合成 CSV 统一 LF，D0-02 已复跑。等待 PR #33 最新完整回归并核验上传内容。
+**下一步**　[D5-07](docs/tasks/records/D5-07.md) 在 feat/d5-07-local-ci。等待 PR #33 的 JDK 25 包装器预检与完整回归。
 
 ## 换模型先核对
 

@@ -27,6 +27,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Check Unicode wrapper paths
+        shell: powershell
+        run: cargo test --locked -p datarepro-sample-adapter --test d3_07_wrappers
       - name: Full regression
         id: regression
         shell: powershell
