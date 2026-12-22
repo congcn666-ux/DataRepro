@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d4-06-chunk-search` 继续 [D4-06](docs/tasks/records/D4-06.md)。先实现从两块起的分块删行搜索，再用独立判定表核对收缩、细分和未知不更新。
+**下一步**　在 `feat/d4-06-chunk-search` 继续 [D4-06](docs/tasks/records/D4-06.md)。分块删行判定表已通过，下一步全量回归并验收。
 
 ## 换模型先核对
 
