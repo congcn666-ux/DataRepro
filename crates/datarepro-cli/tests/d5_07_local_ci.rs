@@ -192,13 +192,11 @@ fn artifact_dir(root: &Path) -> PathBuf {
     }
 }
 
-fn scan_masked_report(dir: &Path, root: &Path) {
-    let mut scanned = 0usize;
+fn publish_masked_report(dir: &Path, root: &Path, artifacts: &Path) {
+    let mut checked = Vec::new();
     for entry in fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
-        if !path.is_file() {
-            continue;
-        }
+        assert!(path.is_file());
         let text = fs::read_to_string(&path).unwrap();
         for forbidden in [CANARY, "00123", "Product-0001"] {
             assert!(
@@ -209,13 +207,39 @@ fn scan_masked_report(dir: &Path, root: &Path) {
         }
         let root_text = root.to_string_lossy();
         assert!(
-            !text.contains(root_text.as_ref()),
+            !text.contains(root_text.as_ref())
+                && !text.contains(&root_text.replace('\\', "\\\\"))
+                && !text.contains(&root_text.replace('\\', "/")),
             "遮盖报告泄露隔离目录绝对路径: {}",
             path.display()
         );
-        scanned += 1;
+        checked.push((path, text));
     }
-    assert!(scanned > 0, "未找到可扫描的遮盖报告");
+    assert!(!checked.is_empty(), "未找到可扫描的遮盖报告");
+    let destination = artifacts.join(dir.file_name().unwrap());
+    fs::create_dir(&destination).unwrap();
+    for (path, text) in checked {
+        fs::write(destination.join(path.file_name().unwrap()), text).unwrap();
+    }
+}
+
+#[test]
+fn unsafe_report_never_enters_upload_directory() {
+    let root = temp_root("unsafe");
+    let reports = root.join("reports");
+    let output = root.join("output");
+    fs::create_dir(&reports).unwrap();
+    fs::create_dir(&output).unwrap();
+    fs::write(reports.join("clean.html"), "masked").unwrap();
+    for leak in [CANARY.to_owned(), serde_json::to_string(&root).unwrap()] {
+        fs::write(reports.join("unsafe.json"), leak).unwrap();
+        assert!(std::panic::catch_unwind(|| {
+            publish_masked_report(&reports, &root, &output);
+        })
+        .is_err());
+        assert_eq!(fs::read_dir(&output).unwrap().count(), 0);
+    }
+    fs::remove_dir_all(root).unwrap();
 }
 
 fn write_canary_s1(dst: &Path) {
@@ -314,7 +338,7 @@ fn local_ci_success_fault_b_bad_config_and_lost_terminal() {
         .as_str()
         .unwrap()
         .to_string();
-    let report_dir = artifacts.join("masked-report");
+    let report_dir = root.join("masked-report");
     cli(
         &root,
         &user,
@@ -329,7 +353,7 @@ fn local_ci_success_fault_b_bad_config_and_lost_terminal() {
         ],
         0,
     );
-    scan_masked_report(&report_dir, &root);
+    publish_masked_report(&report_dir, &root, &artifacts);
 
     let diffs = DiffStore::open(dual.join("runs").join(&run_id).join("diffs.sqlite"))
         .unwrap()
@@ -505,7 +529,7 @@ fn local_ci_success_fault_b_bad_config_and_lost_terminal() {
     assert_eq!(fault_code, 1);
     assert_eq!(fault_body["ok"], false);
 
-    let verify_report = artifacts.join("verify-success");
+    let verify_report = root.join("verify-success");
     let correct = cli(
         &root,
         &user,
@@ -531,9 +555,8 @@ fn local_ci_success_fault_b_bad_config_and_lost_terminal() {
     restore_work_inputs(&dual, &root.join("s1.csv"));
     assert_eq!(correct["ok"], true);
     assert_eq!(correct["data"]["conclusion"], "full_pass");
-    let verify_json = fs::read_to_string(verify_report.join("verify-report.json")).unwrap();
-    assert!(!verify_json.contains(CANARY));
-    assert!(!verify_json.contains("00123"));
+    assert!(verify_report.join("verify-report.json").is_file());
+    publish_masked_report(&verify_report, &root, &artifacts);
 
     let summary = json!({
         "success_exit": 0,

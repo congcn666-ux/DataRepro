@@ -28,12 +28,13 @@ jobs:
         with:
           components: rustfmt, clippy
       - name: Full regression
+        id: regression
         shell: powershell
         run: powershell -NoProfile -File scripts/ci-local.ps1 -Scenario full
       - name: Upload masked CI artifacts
-        if: always()
+        if: always() && steps.regression.outputs.artifact_dir != ''
         uses: actions/upload-artifact@v4
         with:
           name: masked-ci-artifacts
-          path: ${{ runner.temp }}/datarepro-ci-*/artifacts
+          path: ${{ steps.regression.outputs.artifact_dir }}
           if-no-files-found: ignore

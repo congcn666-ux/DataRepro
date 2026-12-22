@@ -12,7 +12,7 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $RepoRoot
 
-$WorkRoot = Join-Path $env:TEMP ("datarepro-ci-" + $PID)
+$WorkRoot = Join-Path $env:TEMP ("datarepro-ci-" + [guid]::NewGuid().ToString("N"))
 $ArtifactDir = Join-Path $WorkRoot "artifacts"
 $UserDir = Join-Path $WorkRoot "user"
 New-Item -ItemType Directory -Force -Path $ArtifactDir | Out-Null
@@ -28,6 +28,10 @@ function Invoke-Checked {
     if ($LASTEXITCODE -ne 0) {
         throw "$Label 失败，退出码 $LASTEXITCODE"
     }
+}
+
+if ($env:GITHUB_OUTPUT) {
+    "artifact_dir=$ArtifactDir" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 }
 
 try {
@@ -51,7 +55,6 @@ try {
     $summary = @{
         scenario = $Scenario
         exit_code = 0
-        artifact_dir = $ArtifactDir
         artifacts = @(Get-ChildItem -Recurse -File $ArtifactDir | ForEach-Object { $_.FullName.Substring($ArtifactDir.Length).TrimStart("\", "/") })
     }
     $summaryPath = Join-Path $ArtifactDir "local-ci-summary.json"

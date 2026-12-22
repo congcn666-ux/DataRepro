@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D5-07](docs/tasks/records/D5-07.md) 在 `feat/d5-07-local-ci`。本地全量 CI 已通过。PR 完整回归因 D2-12 并行临时目录冲突失败，已修序号。下一步复跑 D2-12、推送并等待 PR Actions。
+**下一步**　[D5-07](docs/tasks/records/D5-07.md) 在 feat/d5-07-local-ci。D2-12 与上传拦截反例已通过。复跑 engine，检查 PR #33 新提交的两项检查和产物。
 
 ## 换模型先核对
 
