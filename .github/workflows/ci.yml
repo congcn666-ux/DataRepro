@@ -1,0 +1,39 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  light:
+    name: fmt and core tests
+    if: github.event_name == 'push' && github.ref != 'refs/heads/main'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Light checks
+        shell: powershell
+        run: powershell -NoProfile -File scripts/ci-local.ps1 -Scenario light
+
+  full:
+    name: full engine regression
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Full regression
+        shell: powershell
+        run: powershell -NoProfile -File scripts/ci-local.ps1 -Scenario full
+      - name: Upload masked CI artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: masked-ci-artifacts
+          path: ${{ runner.temp }}/datarepro-ci-*/artifacts
+          if-no-files-found: ignore
