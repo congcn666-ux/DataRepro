@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　D4-09 已在 `feat/d4-09-row-recheck` 验收，待 PR 合入 `main` 后开始 [D4-10](docs/tasks/D4.md#d4-10)。
+**下一步**　在 `feat/d4-10-event-recover` 继续 [D4-10](docs/tasks/records/D4-10.md)。先实现运行内递增事件序号与幂等预算扣减。
 
 ## 换模型先核对
 
