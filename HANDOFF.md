@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D5-02](docs/tasks/records/D5-02.md) 在 `feat/d5-02-case-pack`。真实 S1 案例包已通过中文路径重绑和篡改拒绝。下一步跑全量回归，通过后写验收记录并开 PR。
+**下一步**　[D5-02](docs/tasks/records/D5-02.md) 已在 `feat/d5-02-case-pack` 通过全量回归。下一步开 PR 合入 main，随后开始 D5-03 缺陷版反证与 case 发布。
 
 ## 换模型先核对
 
