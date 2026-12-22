@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d4-09-row-recheck` 继续 [D4-09](docs/tasks/records/D4-09.md)。先实现逐行试删，能删则重新开始。
+**下一步**　在 `feat/d4-09-row-recheck` 继续 [D4-09](docs/tasks/records/D4-09.md)。核心逐行复检已通过，下一步接入 S1 磁盘独立重放。
 
 ## 换模型先核对
 
