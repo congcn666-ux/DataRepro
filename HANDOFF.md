@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d4-12-reduce-enum` 继续 [D4-12](docs/tasks/records/D4-12.md)。D4-11 已合入 main `aa94ba2`。下一步编制 S4 样本与独立枚举预期。
+**下一步**　在 `feat/d4-12-reduce-enum` 继续 [D4-12](docs/tasks/records/D4-12.md)。S4 枚举、局部解与全局最少差别、超时统计已通过。下一步全量回归并验收。
 
 ## 换模型先核对
 
