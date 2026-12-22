@@ -28,7 +28,9 @@ try {
     Invoke-DesktopTool npm.cmd @('ci', '--ignore-scripts', '--no-audit', '--no-fund')
     Invoke-DesktopTool npm.cmd @('test')
     Invoke-DesktopTool cargo @('fmt', '--manifest-path', 'src-tauri/Cargo.toml', '--', '--check')
+    Invoke-DesktopTool cargo @('test', '--manifest-path', 'src-tauri/Cargo.toml', '--locked')
     if ($env:GITHUB_ACTIONS -eq 'true') {
+        $env:VITE_IPC_SMOKE = 'true'
         Invoke-DesktopTool npm.cmd @('run', 'tauri', '--', 'build', '--debug', '--no-bundle', '--features', 'smoke', '--', '--locked')
         Invoke-DesktopTool node @('tests/native-smoke.mjs')
         return

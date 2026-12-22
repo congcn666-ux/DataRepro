@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D6-02](docs/tasks/records/D6-02.md) 在 feat/d6-02-channel。前端补读已通过。补真实窗口 IPC 与重订阅验证。
+**下一步**　[D6-02](docs/tasks/records/D6-02.md) 在 feat/d6-02-channel。真实 IPC 已通过，复查普通构建和异常恢复再提 PR。
 
 ## 换模型先核对
 

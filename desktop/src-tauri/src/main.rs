@@ -18,6 +18,9 @@ fn smoke_ready(window: tauri::WebviewWindow, heading: String, status: String) {
 
 fn main() {
     let builder = tauri::Builder::default().setup(|app| {
+        #[cfg(all(feature = "smoke", debug_assertions))]
+        let dir = std::env::temp_dir().join(format!("datarepro-smoke-{}", uuid::Uuid::new_v4()));
+        #[cfg(not(all(feature = "smoke", debug_assertions)))]
         let dir = app.path().app_local_data_dir()?;
         std::fs::create_dir_all(&dir)?;
         let journal =
@@ -38,7 +41,7 @@ fn main() {
                   const check = setInterval(() => {
                     const heading = document.querySelector("h1");
                     const status = document.querySelector('[role="status"]');
-                    if (!heading || !status) return;
+                    if (!heading || !status || document.documentElement.dataset.ipc !== "ok") return;
                     clearInterval(check);
                     window.__TAURI_INTERNALS__.invoke("smoke_ready", {
                       heading: heading.innerText, status: status.innerText
