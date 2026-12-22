@@ -14,6 +14,7 @@ pub mod lifecycle;
 pub mod mapping;
 pub mod profiler;
 pub mod project;
+pub mod reduce_budget;
 pub mod report;
 pub mod rules;
 pub mod source_trace;

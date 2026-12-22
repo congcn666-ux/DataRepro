@@ -22,6 +22,7 @@ pub mod invocation;
 pub mod profiler_runner;
 pub mod project_lock;
 pub mod project_store;
+pub mod reduce_checkpoint;
 pub mod report_builder;
 pub mod report_export;
 pub mod run_control;
