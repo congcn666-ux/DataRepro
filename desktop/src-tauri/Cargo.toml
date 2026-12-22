@@ -1,0 +1,17 @@
+[package]
+name = "datarepro-desktop"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Keep the CLI build independent of the desktop SDK and bundled web assets.
+[workspace]
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+tauri = "2"
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]
