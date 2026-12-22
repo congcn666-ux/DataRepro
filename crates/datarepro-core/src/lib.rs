@@ -16,6 +16,7 @@ pub mod profiler;
 pub mod project;
 pub mod reduce_budget;
 pub mod report;
+pub mod row_recheck;
 pub mod rules;
 pub mod source_trace;
 pub mod tabular;

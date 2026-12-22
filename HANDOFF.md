@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　D4-08 已在 `feat/d4-08-budget-checkpoint` 验收，待 PR 合入 `main` 后开始 [D4-09](docs/tasks/D4.md#d4-09)。
+**下一步**　D4-09 已在 `feat/d4-09-row-recheck` 验收，待 PR 合入 `main` 后开始 [D4-10](docs/tasks/D4.md#d4-10)。
 
 ## 换模型先核对
 
