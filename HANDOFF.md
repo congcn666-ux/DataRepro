@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D4-14](docs/tasks/records/D4-14.md) 已在 `feat/d4-14-stage-acceptance` 验收。在 fd00051 全量回归通过。下一步开 PR 合入 main。D4-13 仍待启用，随后从 main 开始 D5-01。
+**下一步**　[D5-01](docs/tasks/records/D5-01.md) 已在 `feat/d5-01-case-expectation` 开工，起点 28729d5。D4-14 已合入 main。先实现正向预期冻结：只接收独立复验稳定样本，S1 须含两条独立货号与正确数量。
 
 ## 换模型先核对
 
