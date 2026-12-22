@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D3-06](docs/tasks/records/D3-06.md) 在 `feat/d3-06-commit-manifest` 通过本地验收（90 条常规测试、清单反例、样例 A 真实提交、格式及严格 Clippy）。核对合入后从 main 开始 [D3-07](docs/tasks/D3.md#d3-07)。
+**下一步**　在 `feat/d3-07-adapter-selfcheck` 继续 [D3-07](docs/tasks/records/D3-07.md)。本机 Python 3.11.9 与 Java 25 可用，先加入独立包装器。
 
 ## 换模型先核对
 
