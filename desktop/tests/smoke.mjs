@@ -33,8 +33,12 @@ try {
     await delay(125);
   }
   assert(ready, "驱动未就绪");
+  const options = { application };
+  if (process.env.GITHUB_ACTIONS === "true") {
+    options.webviewOptions = { additionalBrowserArguments: ["--headless=new", "--disable-gpu"] };
+  }
   driver = await new Builder().usingServer(url)
-    .withCapabilities({ browserName: "wry", "tauri:options": { application } }).build();
+    .withCapabilities({ browserName: "wry", "tauri:options": options }).build();
   await driver.wait(until.elementLocated(By.css('[role="status"]')), 15000);
   assert.equal(await driver.findElement(By.css("h1")).getText(), "DataRepro");
   assert.equal(await driver.findElement(By.css('[role="status"]')).getText(), "尚未打开项目");

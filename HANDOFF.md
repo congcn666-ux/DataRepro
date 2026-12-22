@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D6-01](docs/tasks/records/D6-01.md) 在 feat/d6-01-desktop。干净构建和退出通过，检查 PR 全部作业后合并，随后 D6-02。
+**下一步**　[D6-01](docs/tasks/records/D6-01.md) 在 feat/d6-01-desktop。PR #35 首次桌面作业失败，等待新提交验证，不合并失败检查。
 
 ## 换模型先核对
 
