@@ -106,3 +106,35 @@ impl Tree {
         }
     }
 }
+impl Tree {
+    pub(super) fn active(&self) -> io::Result<bool> {
+        use windows_sys::Win32::System::JobObjects::{
+            JobObjectBasicAccountingInformation, QueryInformationJobObject,
+            JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
+        };
+        let mut stats = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
+        // SAFETY: 输出缓冲区对应查询类型，句柄由 self 持有。
+        let ok = unsafe {
+            QueryInformationJobObject(
+                self.0.as_raw_handle(),
+                JobObjectBasicAccountingInformation,
+                ptr::addr_of_mut!(stats).cast(),
+                size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>() as u32,
+                ptr::null_mut(),
+            )
+        };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(stats.ActiveProcesses != 0)
+    }
+
+    pub(super) fn stop(&self, _child: &mut Child) -> io::Result<()> {
+        use windows_sys::Win32::System::JobObjects::TerminateJobObject;
+        // SAFETY: 此匿名作业只含当前调用及其后代，绝不按进程名称或历史 PID 清理。
+        if unsafe { TerminateJobObject(self.0.as_raw_handle(), 1) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+}

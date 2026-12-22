@@ -2,7 +2,7 @@
 use chrono::{Duration, Utc};
 use datarepro_core::contract::{parse_and_validate_request, ErrorCategory};
 use datarepro_infra::{
-    adapter_process::{run_adapter, LineKind, ProcessResult},
+    adapter_process::{run_adapter, run_with_limits, LineKind, ProcessLimits, ProcessResult},
     adapter_registry::{AdapterFormat, AdapterRegistry, AdapterSpec},
     invocation::FrozenInputs,
 };
@@ -27,6 +27,12 @@ fn probe(path: &Path) {
     .unwrap();
     match request.profile_ref.as_str() {
         "quiet" => (),
+        "cooperate" => {
+            while !Path::new("cancel.request").exists() {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            fs::write("ack", b"done").unwrap();
+        }
         "fail" => {
             eprintln!("ERROR: SECRET-ROW");
             process::exit(17);
@@ -71,6 +77,49 @@ fn driver() {
     fs::write(&seed, b"fixed").unwrap();
     fs::create_dir(root.join("work")).unwrap();
     let inputs = FrozenInputs::freeze(&csv, &seed).unwrap();
+    assert_eq!(ProcessLimits::default().timeout.as_secs(), 30);
+    for mode in ["pre_cancel", "expired", "cooperate"] {
+        let w = inputs
+            .prepare(&root, mode, Utc::now() + Duration::seconds(30))
+            .unwrap();
+        if mode == "pre_cancel" {
+            assert!(w.request_cancel().unwrap());
+            assert!(!w.request_cancel().unwrap());
+        }
+        let timeout = if mode == "expired" { 0 } else { 650 };
+        let limits = ProcessLimits {
+            timeout: std::time::Duration::from_millis(timeout),
+            ..Default::default()
+        };
+        let result = run_with_limits(&w, &pin, 42, &Default::default(), limits).unwrap();
+        let category = result.failure.unwrap().category;
+        println!(
+            "{mode} {} {:?} pid={:?} elapsed={} ms",
+            result.invocation_id, category, result.pid, result.elapsed_ms
+        );
+        assert_eq!(
+            category,
+            if mode == "pre_cancel" {
+                ErrorCategory::Cancelled
+            } else {
+                ErrorCategory::Timeout
+            }
+        );
+        assert!(!result.forced && !result.quarantined);
+        if mode == "cooperate" {
+            assert!(w.root().join("work/ack").exists());
+            assert_eq!(result.exit_code, Some(0));
+        } else {
+            assert!(result.pid.is_none() && !w.root().join("output/proof").exists());
+        }
+        assert!(!w.request_cancel().unwrap());
+        #[cfg(windows)]
+        fs::set_permissions(
+            &w.request().input_path,
+            csv.metadata().unwrap().permissions(),
+        )
+        .unwrap();
+    }
     for scenario in ["quiet", "flood", "fail", "missing_workdir"] {
         let workspace = inputs
             .prepare(&root, scenario, Utc::now() + Duration::seconds(30))

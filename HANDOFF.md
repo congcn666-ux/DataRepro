@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d3-05-process-tree` 继续 [D3-05](docs/tasks/records/D3-05.md)。挂起绑定后恢复入口已通过原 4 个场景，下一步接入有时限的等待与取消。
+**下一步**　在 `feat/d3-05-process-tree` 继续 [D3-05](docs/tasks/records/D3-05.md)。启动前拦截和自愿退出实测通过，待验证强制回收与旁路对照。
 
 ## 换模型先核对
 

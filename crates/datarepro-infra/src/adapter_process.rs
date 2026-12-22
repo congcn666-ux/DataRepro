@@ -76,9 +76,9 @@ use std::{
     collections::BTreeMap,
     fs::File,
     io::Write,
-    process::{Child, ExitStatus, Stdio},
+    process::{Child, Stdio},
     thread,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 /// 仅描述进程退出，不代表导入已提交。提交确认由清单验收完成。
@@ -88,17 +88,81 @@ pub struct ProcessResult {
     pub pid: Option<u32>,
     pub exit_code: Option<i32>,
     pub elapsed_ms: u64,
+    pub forced: bool,
+    pub quarantined: bool,
     pub stdout: StreamLog,
     pub stderr: StreamLog,
     pub failure: Option<AdapterDiagnostics>,
 }
 
-fn terminate(child: &mut Child) {
-    let _ = child.kill();
-    let _ = child.wait();
+#[derive(Debug, Clone, Copy)]
+pub struct ProcessLimits {
+    pub timeout: Duration,
+    pub grace: Duration,
 }
 
-fn drain_and_wait(child: &mut Child) -> io::Result<(ExitStatus, StreamLog, StreamLog)> {
+impl Default for ProcessLimits {
+    fn default() -> Self {
+        Self {
+            timeout: Duration::from_secs(30),
+            grace: Duration::from_millis(500),
+        }
+    }
+}
+
+impl InvocationWorkspace {
+    /// 取消只绑定这个唯一调用目录。重复请求不重置宽限时间。
+    pub fn request_cancel(&self) -> io::Result<bool> {
+        if self.root().join("process.json").try_exists()? {
+            return Ok(false);
+        }
+        match File::create_new(self.root().join("cancel.request")) {
+            Ok(_) => Ok(true),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+}
+
+#[cfg(windows)]
+use windows::Tree;
+#[cfg(not(windows))]
+struct Tree;
+#[cfg(not(windows))]
+impl Tree {
+    fn spawn(command: &mut std::process::Command) -> io::Result<(Child, Self)> {
+        command.spawn().map(|c| (c, Self))
+    }
+    fn active(&self) -> io::Result<bool> {
+        Ok(false)
+    }
+    fn stop(&self, child: &mut Child) -> io::Result<()> {
+        child.kill()
+    }
+}
+
+fn stopped(id: &str, category: ErrorCategory) -> AdapterDiagnostics {
+    let reason = if category == ErrorCategory::Cancelled {
+        "已取消"
+    } else {
+        "超时"
+    };
+    AdapterDiagnostics {
+        category,
+        message: format!("调用 {id} {reason}"),
+        retryable: false,
+        truncated_detail: None,
+    }
+}
+
+fn supervise(
+    child: &mut Child,
+    tree: &Tree,
+    workspace: &InvocationWorkspace,
+    start: Instant,
+    limits: ProcessLimits,
+    result: &mut ProcessResult,
+) -> io::Result<()> {
     let stdout = child
         .stdout
         .take()
@@ -108,24 +172,60 @@ fn drain_and_wait(child: &mut Child) -> io::Result<(ExitStatus, StreamLog, Strea
         .take()
         .ok_or_else(|| io::Error::other("缺少 stderr 管道"))?;
     let out = thread::Builder::new().spawn(move || drain(stdout))?;
-    let err = match thread::Builder::new().spawn(move || drain(stderr)) {
-        Ok(handle) => handle,
-        Err(e) => {
-            terminate(child);
-            let _ = out.join();
-            return Err(e);
+    let err = thread::Builder::new().spawn(move || drain(stderr))?;
+    let mut requested = None;
+    let mut forced_at = None;
+    let cancel = workspace.root().join("cancel.request");
+    loop {
+        let status = child.try_wait()?;
+        let complete =
+            status.is_some() && !tree.active()? && out.is_finished() && err.is_finished();
+        if requested.is_none() {
+            let category = if cancel.try_exists()? {
+                Some(ErrorCategory::Cancelled)
+            } else if start.elapsed() >= limits.timeout {
+                Some(ErrorCategory::Timeout)
+            } else {
+                None
+            };
+            if let Some(reason) = category {
+                result.failure = Some(stopped(&result.invocation_id, reason));
+                requested = Some(Instant::now());
+                // 受信适配器可轮询自己的工作目录。写入失败也要继续回收。
+                let _ = File::create_new(workspace.root().join("work/cancel.request"));
+            }
         }
-    };
-    let status = child.wait();
-    if status.is_err() {
-        terminate(child);
+        if complete {
+            let status = status.expect("完成时已有退出状态");
+            result.exit_code = status.code();
+            result.stdout = out
+                .join()
+                .map_err(|_| io::Error::other("读取 stdout 线程异常"))??;
+            result.stderr = err
+                .join()
+                .map_err(|_| io::Error::other("读取 stderr 线程异常"))??;
+            if result.failure.is_none() && !status.success() {
+                result.failure = Some(failure(
+                    format!("调用 {} 导入器异常退出（{status}）", result.invocation_id),
+                    false,
+                ));
+            }
+            return Ok(());
+        }
+        if let Some(since) = forced_at {
+            if Instant::now().duration_since(since) >= Duration::from_secs(2) {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "无法确认进程树已清空",
+                ));
+            }
+        } else if requested.is_some_and(|t| t.elapsed() >= limits.grace) {
+            result.forced = true;
+            tree.stop(child)?;
+            forced_at = Some(Instant::now());
+        }
+        thread::sleep(Duration::from_millis(10));
     }
-    let stdout = out.join();
-    let stderr = err.join();
-    let joined = |r: thread::Result<io::Result<StreamLog>>| {
-        r.map_err(|_| io::Error::other("读取日志线程异常"))?
-    };
-    Ok((status?, joined(stdout)?, joined(stderr)?))
 }
 
 fn failure(message: String, retryable: bool) -> AdapterDiagnostics {
@@ -144,6 +244,22 @@ pub fn run_adapter(
     random_seed: u64,
     test_env: &BTreeMap<String, String>,
 ) -> Result<ProcessResult, InvocationError> {
+    run_with_limits(
+        workspace,
+        reference,
+        random_seed,
+        test_env,
+        ProcessLimits::default(),
+    )
+}
+
+pub fn run_with_limits(
+    workspace: &InvocationWorkspace,
+    reference: &AdapterRef,
+    random_seed: u64,
+    test_env: &BTreeMap<String, String>,
+    mut limits: ProcessLimits,
+) -> Result<ProcessResult, InvocationError> {
     let mut command = workspace.prepare_command(reference, random_seed, test_env)?;
     command
         .arg("--request")
@@ -156,42 +272,48 @@ pub fn run_adapter(
         pid: None,
         exit_code: None,
         elapsed_ms: 0,
+        forced: false,
+        quarantined: false,
         stdout: StreamLog::default(),
         stderr: StreamLog::default(),
         failure: None,
     };
     let start = Instant::now();
-    #[cfg(windows)]
-    let spawned = windows::Tree::spawn(&mut command);
-    #[cfg(not(windows))]
-    let spawned = command.spawn().map(|child| (child, ()));
-    match spawned {
-        Err(err) => {
-            result.failure = Some(failure(
-                format!("调用 {id} 启动失败（{:?}）", err.kind()),
-                false,
-            ))
-        }
-        Ok((mut child, _tree)) => {
-            result.pid = Some(child.id());
-            match drain_and_wait(&mut child) {
-                Ok((status, out, err)) => {
-                    result.exit_code = status.code();
-                    result.stdout = out;
-                    result.stderr = err;
-                    if !status.success() {
-                        result.failure = Some(failure(
-                            format!("调用 {id} 导入器异常退出（{status}）"),
-                            false,
-                        ));
-                    }
-                }
-                Err(err) => {
-                    terminate(&mut child);
-                    result.failure = Some(failure(
-                        format!("调用 {id} 等待进程或读取管道失败（{:?}）", err.kind()),
-                        true,
-                    ));
+    let deadline = chrono::DateTime::parse_from_rfc3339(&workspace.request().deadline_utc)
+        .map_err(|_| InvocationError::Invalid("无效截止时间"))?;
+    limits.timeout = limits.timeout.min(
+        (deadline.to_utc() - chrono::Utc::now())
+            .to_std()
+            .unwrap_or_default(),
+    );
+    if workspace.root().join("cancel.request").try_exists()? {
+        result.failure = Some(stopped(id, ErrorCategory::Cancelled));
+    } else if limits.timeout.is_zero() {
+        result.failure = Some(stopped(id, ErrorCategory::Timeout));
+    } else {
+        match Tree::spawn(&mut command) {
+            Err(err) => {
+                result.failure = Some(failure(
+                    format!("调用 {id} 启动失败（{:?}）", err.kind()),
+                    false,
+                ))
+            }
+            Ok((mut child, tree)) => {
+                result.pid = Some(child.id());
+                if let Err(err) =
+                    supervise(&mut child, &tree, workspace, start, limits, &mut result)
+                {
+                    let _ = tree.stop(&mut child);
+                    result.quarantined = true;
+                    let _ = File::create_new(workspace.root().join("QUARANTINED"));
+                    let mut diagnostic = result
+                        .failure
+                        .take()
+                        .unwrap_or_else(|| failure(format!("调用 {id} 进程监管失败"), false));
+                    diagnostic
+                        .message
+                        .push_str(&format!("，工作区已隔离（{:?}）", err.kind()));
+                    result.failure = Some(diagnostic);
                 }
             }
         }
