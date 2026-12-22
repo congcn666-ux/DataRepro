@@ -3,6 +3,7 @@ use chrono::{Duration, Utc};
 use datarepro_infra::{
     adapter_process::run_adapter,
     adapter_registry::{AdapterFormat, AdapterRegistry, AdapterSpec},
+    adapter_selfcheck::run_self_check,
     commit_accept::accept_invocation_commit,
     invocation::FrozenInputs,
 };
@@ -232,6 +233,135 @@ fn python_and_java_wrappers_emit_comparable_records() {
         .env("LOCALAPPDATA", &user)
         .env("XDG_DATA_HOME", &user)
         .env("D3_07_WRAP", "1")
+        .status()
+        .unwrap();
+    assert!(status.success(), "{status}");
+    fs::remove_dir_all(root).unwrap();
+}
+
+fn self_check_driver() {
+    let root = env::current_dir().unwrap();
+    for key in ["LOCALAPPDATA", "XDG_DATA_HOME"] {
+        assert_eq!(PathBuf::from(env::var_os(key).unwrap()), root.join("user"));
+    }
+    fs::create_dir(root.join("work")).unwrap();
+    fs::write(root.join("seed.dat"), b"fixed seed").unwrap();
+    let empty = root.join("empty.csv");
+    let small = root.join("small.csv");
+    fs::write(&empty, HEADER).unwrap();
+    fs::write(
+        &small,
+        format!("{HEADER}00123,Tea,1,2.00,2.00,2026-01-01T00:00:00Z\n123,Mug,2,3.00,6.00,2026-01-01T00:00:00Z\n"),
+    )
+    .unwrap();
+    let empty_inputs = FrozenInputs::freeze(&empty, &root.join("seed.dat")).unwrap();
+    let small_inputs = FrozenInputs::freeze(&small, &root.join("seed.dat")).unwrap();
+
+    let py_dir = root.join("pywrap");
+    let py_exe = install_python(&py_dir);
+    let python = PathBuf::from(fs::read_to_string(py_dir.join("python.path")).unwrap());
+    let py_pin = register(
+        "python-wrap",
+        "python-product-adapter@1",
+        &py_exe,
+        &[
+            py_dir.join("python.path"),
+            py_dir.join("product_adapter.py"),
+            python.clone(),
+        ],
+    );
+    let py_ver = Command::new(&python).arg("--version").output().unwrap();
+    println!(
+        "python_runtime {}",
+        String::from_utf8_lossy(&py_ver.stdout).trim()
+    );
+    let py_report = run_self_check(&root, &empty_inputs, &small_inputs, &py_pin).unwrap();
+    assert!(py_report.stable && py_report.reduction_allowed);
+    assert_eq!(py_report.empty_rounds[0].row_count, 0);
+    assert_eq!(py_report.small_rounds[0].row_count, 2);
+    println!(
+        "python_selfcheck empty={}/{} small={}/{} digest={}",
+        py_report.empty_rounds[0].invocation_id,
+        py_report.empty_rounds[1].invocation_id,
+        py_report.small_rounds[0].invocation_id,
+        py_report.small_rounds[1].invocation_id,
+        py_report.small_rounds[0].records_digest
+    );
+
+    let java_dir = root.join("javawrap");
+    let java_exe = install_java(&java_dir);
+    let java = PathBuf::from(fs::read_to_string(java_dir.join("java.path")).unwrap());
+    let java_pin = register(
+        "java-wrap",
+        "java-product-adapter@1",
+        &java_exe,
+        &[
+            java_dir.join("java.path"),
+            java_dir.join("product_adapter.jar"),
+            java.clone(),
+        ],
+    );
+    let java_ver = Command::new(&java).arg("-version").output().unwrap();
+    println!(
+        "java_runtime {}",
+        String::from_utf8_lossy(&java_ver.stderr).trim()
+    );
+    let java_report = run_self_check(&root, &empty_inputs, &small_inputs, &java_pin).unwrap();
+    assert!(java_report.stable && java_report.reduction_allowed);
+    assert_eq!(java_report.empty_rounds[0].row_count, 0);
+    assert_eq!(java_report.small_rounds[0].row_count, 2);
+    assert_eq!(
+        py_report.small_rounds[0].records_digest,
+        java_report.small_rounds[0].records_digest
+    );
+    println!(
+        "java_selfcheck empty={}/{} small={}/{} digest={}",
+        java_report.empty_rounds[0].invocation_id,
+        java_report.empty_rounds[1].invocation_id,
+        java_report.small_rounds[0].invocation_id,
+        java_report.small_rounds[1].invocation_id,
+        java_report.small_rounds[0].records_digest
+    );
+    restore_all(&root, &empty);
+}
+
+fn restore_all(root: &Path, original: &Path) {
+    #[cfg(windows)]
+    {
+        let perms = original.metadata().unwrap().permissions();
+        for dir in fs::read_dir(root.join("work")).unwrap().flatten() {
+            let input = dir.path().join("input.csv");
+            if input.is_file() {
+                fs::set_permissions(&input, perms.clone()).unwrap();
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (root, original);
+}
+
+#[test]
+fn python_and_java_wrappers_self_check_is_stable() {
+    if env::var_os("D3_07_WRAP_SELF").is_some() {
+        return self_check_driver();
+    }
+    let root = env::temp_dir().join(format!(
+        "包装自检 {} {}",
+        std::process::id(),
+        Utc::now().timestamp_nanos_opt().unwrap_or_default()
+    ));
+    fs::create_dir(&root).unwrap();
+    let user = root.join("user");
+    let status = Command::new(env::current_exe().unwrap())
+        .current_dir(&root)
+        .args([
+            "--exact",
+            "python_and_java_wrappers_self_check_is_stable",
+            "--nocapture",
+        ])
+        .env("LOCALAPPDATA", &user)
+        .env("XDG_DATA_HOME", &user)
+        .env("D3_07_WRAP_SELF", "1")
         .status()
         .unwrap();
     assert!(status.success(), "{status}");
