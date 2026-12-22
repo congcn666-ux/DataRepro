@@ -654,6 +654,50 @@ impl SnapshotStore {
         Ok(out)
     }
 
+    /// 按快照与输出记录号读取一条已存记录。
+    pub fn get_record(
+        &self,
+        snapshot_id: &str,
+        ordinal: u64,
+    ) -> Result<Option<StoredSnapshotRecord>, SnapshotIngestError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT snapshot_id, ordinal, key_token, key_valid, key_error,
+                    canonical_json, raw_json, source_ref_json, source_refs_json
+             FROM snapshot_records
+             WHERE snapshot_id = ?1 AND ordinal = ?2",
+        )?;
+        let row = stmt
+            .query_row(params![snapshot_id, ordinal as i64], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)? as u64,
+                    r.get::<_, Option<String>>(2)?,
+                    r.get::<_, i64>(3)? != 0,
+                    r.get::<_, Option<String>>(4)?,
+                    r.get::<_, String>(5)?,
+                    r.get::<_, String>(6)?,
+                    r.get::<_, String>(7)?,
+                    r.get::<_, Option<String>>(8)?,
+                ))
+            })
+            .optional()?;
+        let Some(r) = row else {
+            return Ok(None);
+        };
+        let (source_ref, source_refs) = decode_stored_sources(&r.7, r.8.as_deref())?;
+        Ok(Some(StoredSnapshotRecord {
+            snapshot_id: r.0,
+            ordinal: r.1,
+            key_token: r.2,
+            key_valid: r.3,
+            key_error: r.4,
+            canonical_fields: serde_json::from_str(&r.5)?,
+            raw_fields: serde_json::from_str(&r.6)?,
+            source_ref,
+            source_refs,
+        }))
+    }
+
     /// 将已验收的真实提交记录写入暂存快照。提交状态固定为 committed。
     pub fn ingest_accepted_commit(
         &mut self,

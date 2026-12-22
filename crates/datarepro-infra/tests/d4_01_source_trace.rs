@@ -10,10 +10,11 @@ use datarepro_core::contract::{
 };
 use datarepro_core::rules::{compile_contract, CompareContract, FieldRuleSpec, TextNormalization};
 use datarepro_core::source_trace::{InputKeyRow, SourceConfidence};
+use datarepro_core::tabular::CsvReadOptions;
 use datarepro_infra::commit_accept::AcceptedCommit;
 use datarepro_infra::hash::sha256_file_prefixed;
 use datarepro_infra::snapshot_store::{SnapshotSide, SnapshotStore};
-use datarepro_infra::source_trace::trace_stored_record;
+use datarepro_infra::source_trace::{index_csv_input_keys, trace_stored_record};
 use rusqlite::Connection;
 
 fn temp_dir(label: &str) -> PathBuf {
@@ -268,6 +269,88 @@ fn legacy_snapshot_without_source_refs_json_is_readable() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].source_refs.len(), 1);
     assert_eq!(rows[0].source_refs[0].origin_row, Some(44));
+    drop(store);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn csv_multiline_field_keeps_physical_span_and_does_not_relabel_next_record() {
+    let dir = temp_dir("multiline");
+    let csv = dir.join("multi.csv");
+    fs::write(&csv, "sku,qty\n123,\"Tea,\nGreen\"\nP0001,Cup\n").unwrap();
+    let map = BTreeMap::from([("sku".into(), "sku".into()), ("qty".into(), "qty".into())]);
+    let compiled = compile_contract(&CompareContract {
+        protocol: 1,
+        input_mapping: map.clone(),
+        left_mapping: map.clone(),
+        right_mapping: map,
+        fields: vec![
+            FieldRuleSpec {
+                canonical_name: "sku".into(),
+                field_type: FieldType::Text,
+                text_norm: TextNormalization::default(),
+                decimal: None,
+                date_format: None,
+                null_markers: vec![],
+            },
+            FieldRuleSpec {
+                canonical_name: "qty".into(),
+                field_type: FieldType::Text,
+                text_norm: TextNormalization::default(),
+                decimal: None,
+                date_format: None,
+                null_markers: vec![],
+            },
+        ],
+        business_keys: vec!["sku".into()],
+        ignored_fields: vec![],
+        allowed_changes: vec![],
+        assertions: vec![],
+        protected_target_fields: vec![],
+    })
+    .unwrap();
+
+    let indexed = index_csv_input_keys(&csv, &compiled, &CsvReadOptions::default()).unwrap();
+    assert_eq!(indexed.len(), 2);
+    assert_eq!(
+        (
+            indexed[0].logical_row,
+            indexed[0].physical_start_row,
+            indexed[0].physical_end_row
+        ),
+        (1, 2, 3)
+    );
+    assert_eq!(
+        (
+            indexed[1].logical_row,
+            indexed[1].physical_start_row,
+            indexed[1].physical_end_row
+        ),
+        (2, 4, 4)
+    );
+
+    let db = dir.join("snapshots.sqlite");
+    let mut store = SnapshotStore::open(&db).unwrap();
+    let summary = store
+        .ingest_external_file(
+            SnapshotSide::Left,
+            &csv,
+            &compiled,
+            &CsvReadOptions::default(),
+            None,
+        )
+        .unwrap();
+    let first = store
+        .find_records_by_key(&summary.snapshot_id, &sku_token("123"))
+        .unwrap();
+    let second = store
+        .find_records_by_key(&summary.snapshot_id, &sku_token("P0001"))
+        .unwrap();
+    assert_eq!(first[0].source_refs[0].physical_start_row, 2);
+    assert_eq!(first[0].source_refs[0].physical_end_row, 3);
+    assert_eq!(second[0].source_refs[0].logical_row, 2);
+    assert_eq!(second[0].source_refs[0].physical_start_row, 4);
+    assert_eq!(second[0].source_refs[0].physical_end_row, 4);
     drop(store);
     let _ = fs::remove_dir_all(&dir);
 }

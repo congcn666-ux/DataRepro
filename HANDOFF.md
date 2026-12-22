@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d4-01-source-trace` 继续 [D4-01](docs/tasks/records/D4-01.md)。三类来源可信度已实现。下一步用 S1 双导入核对原第 44、799 行，并验证 CSV 多行字段。
+**下一步**　在 `feat/d4-01-source-trace` 继续 [D4-01](docs/tasks/records/D4-01.md)。S1 已追溯到原第 44、799 行，CSV 多行字段未误标下条。下一步做全量回归并准备验收。
 
 ## 换模型先核对
 
