@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　D4-01 已在 `feat/d4-01-source-trace` 验收。全量回归通过。下一步开 PR 合入 main，随后开始 D4-02。
+**下一步**　在 `feat/d4-02-freeze-target` 继续 [D4-02](docs/tasks/records/D4-02.md)。从 21ba60c 开工。下一步实现目标冻结与合取判定。
 
 ## 换模型先核对
 
