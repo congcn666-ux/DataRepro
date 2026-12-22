@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D6-01](docs/tasks/records/D6-01.md) 在 feat/d6-01-desktop。原生配置已存，待编译并检查驱动和真实窗口。
+**下一步**　[D6-01](docs/tasks/records/D6-01.md) 在 feat/d6-01-desktop。原生构建成功。待 Selenium 真实启动、检查窗口和退出。
 
 ## 换模型先核对
 
