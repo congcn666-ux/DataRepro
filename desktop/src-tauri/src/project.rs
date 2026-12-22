@@ -126,6 +126,18 @@ impl Session {
         preview_cleanup(self.opened()?, action).map_err(|e| e.to_string())
     }
 
+    pub fn trial_input_path(&self, side: &str) -> Result<PathBuf, String> {
+        if !self.trial {
+            return Err("只有试用示例可直接登记内置输入".into());
+        }
+        let name = match side {
+            "left" => "s0_left.csv",
+            "right" => "s0_right_reordered.csv",
+            _ => return Err("未知试用输入".into()),
+        };
+        Ok(self.opened()?.root().join("work").join(name))
+    }
+
     fn opened(&self) -> Result<&ProjectStore, String> {
         self.store.as_ref().ok_or_else(|| "尚未打开项目".into())
     }

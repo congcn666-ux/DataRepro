@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D6-04](docs/tasks/records/D6-04.md) 远端检查已通过，合并 PR #38 后从 main 开始 [D6-05](docs/tasks/records/D6-05.md)。
+**下一步**　[D6-05](docs/tasks/records/D6-05.md) 远端检查已通过，合并 PR #39 后从 main 开始 [D6-06](docs/tasks/records/D6-06.md)。
 
 ## 换模型先核对
 
