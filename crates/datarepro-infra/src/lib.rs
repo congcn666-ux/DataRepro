@@ -10,6 +10,7 @@ pub mod baseline_check;
 pub mod candidate_rebuild;
 pub mod candidate_verdict;
 pub mod case_expect;
+pub mod case_pack;
 pub mod commit_accept;
 pub mod compare_service;
 pub mod csv_reader;
