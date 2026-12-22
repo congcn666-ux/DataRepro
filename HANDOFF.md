@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D6-01](docs/tasks/records/D6-01.md) 在 feat/d6-01-desktop。核对 PR #35 的窗口自检和完整回归，回跑本机常规驱动。
+**下一步**　[D6-02](docs/tasks/records/D6-02.md) 在 feat/d6-02-channel，本地验收通过。检查 PR 通过后合并，下一项 D6-03。
 
 ## 换模型先核对
 

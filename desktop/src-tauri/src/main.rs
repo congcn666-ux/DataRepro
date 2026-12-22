@@ -1,5 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod bridge;
+mod progress;
+use tauri::Manager;
+
 #[cfg(all(feature = "smoke", debug_assertions))]
 #[tauri::command]
 fn smoke_ready(window: tauri::WebviewWindow, heading: String, status: String) {
@@ -13,10 +17,22 @@ fn smoke_ready(window: tauri::WebviewWindow, heading: String, status: String) {
 }
 
 fn main() {
-    let builder = tauri::Builder::default();
+    let builder = tauri::Builder::default().setup(|app| {
+        #[cfg(all(feature = "smoke", debug_assertions))]
+        let dir = std::env::temp_dir().join(format!("datarepro-smoke-{}", uuid::Uuid::new_v4()));
+        #[cfg(not(all(feature = "smoke", debug_assertions)))]
+        let dir = app.path().app_local_data_dir()?;
+        std::fs::create_dir_all(&dir)?;
+        let journal =
+            progress::Journal::open(&dir.join("progress.sqlite")).map_err(std::io::Error::other)?;
+        app.manage(std::sync::Mutex::new(bridge::Bridge::new(journal)));
+        Ok(())
+    });
+    #[cfg(not(all(feature = "smoke", debug_assertions)))]
+    let builder = builder.invoke_handler(tauri::generate_handler![bridge::dispatch]);
     #[cfg(all(feature = "smoke", debug_assertions))]
     let builder = builder
-        .invoke_handler(tauri::generate_handler![smoke_ready])
+        .invoke_handler(tauri::generate_handler![bridge::dispatch, smoke_ready])
         .on_page_load(|view, payload| {
             if payload.event() == tauri::webview::PageLoadEvent::Finished {
                 eprintln!("WebView2 loaded");
@@ -25,7 +41,7 @@ fn main() {
                   const check = setInterval(() => {
                     const heading = document.querySelector("h1");
                     const status = document.querySelector('[role="status"]');
-                    if (!heading || !status) return;
+                    if (!heading || !status || document.documentElement.dataset.ipc !== "ok") return;
                     clearInterval(check);
                     window.__TAURI_INTERNALS__.invoke("smoke_ready", {
                       heading: heading.innerText, status: status.innerText
