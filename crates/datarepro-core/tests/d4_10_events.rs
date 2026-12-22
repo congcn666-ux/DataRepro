@@ -1,6 +1,7 @@
 use datarepro_core::candidate_verdict::CandidateVerdictKind;
 use datarepro_core::reduce_events::{
-    best_payload, budget_payload, candidate_payload, ReduceEventKind, ReduceEventLog,
+    best_payload, budget_payload, candidate_payload, event_stream_has_terminal, ReduceEventKind,
+    ReduceEventLog,
 };
 
 #[test]
@@ -40,4 +41,19 @@ fn cancel_and_terminal_keep_increasing_sequence() {
     assert_eq!(cancel.seq, 2);
     assert_eq!(terminal.seq, 3);
     assert_eq!(log.used_candidates(), 1);
+}
+
+#[test]
+fn truncated_event_stream_without_terminal_cannot_pass() {
+    let complete = [
+        r#"{"run_id":"run_parent","seq":1,"stage":"candidate","event":"candidate_evaluated"}"#,
+        r#"{"run_id":"run_parent","seq":2,"stage":"terminal","event":"terminal"}"#,
+    ];
+    let truncated = [
+        r#"{"run_id":"run_parent","seq":1,"stage":"candidate","event":"candidate_evaluated"}"#,
+        r#"{"run_id":"run_parent","seq":2,"stage":"best_updated","event":"best_updated"}"#,
+    ];
+    assert!(event_stream_has_terminal(&complete));
+    assert!(!event_stream_has_terminal(&truncated));
+    assert!(!event_stream_has_terminal(&[]));
 }

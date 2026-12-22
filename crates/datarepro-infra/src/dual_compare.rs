@@ -51,8 +51,8 @@ pub fn run_dual_import_compare(
         return Err(CompareFailure {
             exit_code: ExitCode::InvalidInput,
             category: ErrorCategory::InvalidInput,
-            summary: "自动约简尚未在当前版本开放（计划于 D4-11 接入）".into(),
-            detail: Some("dual_import compare 先完成提交与差异，约简入口待 D4-11".into()),
+            summary: "compare 只完成比对。约简请使用 datarepro reduce".into(),
+            detail: Some("双导入 compare 的 --reduce 不会启动约简".into()),
         });
     }
     if !req.input_path.is_file() {

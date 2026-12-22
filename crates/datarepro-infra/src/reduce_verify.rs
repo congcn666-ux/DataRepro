@@ -9,7 +9,10 @@ use std::time::Instant;
 use datarepro_core::baseline::BaselineDecisionKind;
 use datarepro_core::candidate_cache::{CacheScope, CandidateCache};
 use datarepro_core::candidate_verdict::{CandidateVerdict, CandidateVerdictKind};
-use datarepro_core::reduce_budget::{run_budgeted_search, ReduceBudget, ReduceCheckpoint};
+use datarepro_core::chunk_search::SearchTrial;
+use datarepro_core::reduce_budget::{
+    run_budgeted_search, ReduceBudget, ReduceCheckpoint, ReduceStopReason,
+};
 use datarepro_core::row_recheck::{
     decide_stability, recheck_rows, MinimalityKind, ReplayObservation, RowRecheckResult,
     StabilityDecision,
@@ -56,14 +59,16 @@ pub struct ReduceVerifyReport {
     pub baseline: BaselineCheckReport,
     pub search_best_rows: Vec<u64>,
     pub search_judgments: u64,
+    pub search_trials: Vec<SearchTrial>,
     pub product_path: PathBuf,
     pub product_digest: String,
     pub mapping: Vec<CandidateRowMap>,
-    pub recheck: RowRecheckResult,
-    pub replay_first: ReplayRun,
-    pub replay_second: ReplayRun,
-    pub stability: StabilityDecision,
+    pub recheck: Option<RowRecheckResult>,
+    pub replay_first: Option<ReplayRun>,
+    pub replay_second: Option<ReplayRun>,
+    pub stability: Option<StabilityDecision>,
     pub checkpoint: ReduceCheckpoint,
+    pub stop_reason: ReduceStopReason,
     pub success: bool,
 }
 
@@ -115,6 +120,45 @@ pub fn run_reduce_verify(
         },
     );
 
+    if search.stop_reason != ReduceStopReason::SearchFinished {
+        let product_path = req.baseline.work_dir.join("final.csv");
+        let rebuilt = rebuild_csv_candidate(
+            &req.baseline.original_path,
+            &product_path,
+            &search.best_rows,
+            &req.baseline.csv_options,
+        )
+        .map_err(|err| ReduceVerifyError::Failed(err.to_string()))?;
+        let mut checkpoint = search.checkpoint.clone();
+        checkpoint.fingerprint = rebuilt.output_digest.clone();
+        checkpoint.independently_rechecked = false;
+        checkpoint.row_minimal = false;
+        checkpoint.success = false;
+        if sha256_file_prefixed(&req.baseline.original_path).map_err(ReduceVerifyError::Failed)?
+            != original_digest
+        {
+            return Err(ReduceVerifyError::Failed(
+                "约简核验后原件摘要发生变化".into(),
+            ));
+        }
+        return Ok(ReduceVerifyReport {
+            baseline,
+            search_best_rows: search.best_rows,
+            search_judgments: search.judgments,
+            search_trials: search.trials,
+            product_path,
+            product_digest: rebuilt.output_digest,
+            mapping: rebuilt.mapping,
+            recheck: None,
+            replay_first: None,
+            replay_second: None,
+            stability: None,
+            checkpoint,
+            stop_reason: search.stop_reason,
+            success: false,
+        });
+    }
+
     let mut recheck_trials_cache_bypass = CandidateCache::default();
     let recheck = recheck_rows(&search.best_rows, |remaining| {
         seq += 1;
@@ -165,14 +209,16 @@ pub fn run_reduce_verify(
         baseline,
         search_best_rows: search.best_rows,
         search_judgments: search.judgments,
+        search_trials: search.trials,
         product_path,
         product_digest: rebuilt.output_digest,
         mapping: rebuilt.mapping,
-        recheck,
-        replay_first,
-        replay_second,
-        stability,
+        recheck: Some(recheck),
+        replay_first: Some(replay_first),
+        replay_second: Some(replay_second),
+        stability: Some(stability),
         checkpoint,
+        stop_reason: ReduceStopReason::SearchFinished,
         success,
     })
 }

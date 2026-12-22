@@ -176,3 +176,17 @@ pub fn budget_payload(remaining_candidates: u64, remaining_ms: u64) -> Value {
         "remaining_ms": remaining_ms
     })
 }
+
+/// 事件流只有最后一条为终态时才能作为通过依据。
+pub fn event_stream_has_terminal(lines: &[&str]) -> bool {
+    let Some(last) = lines.iter().rev().find(|line| !line.trim().is_empty()) else {
+        return false;
+    };
+    let Ok(value) = serde_json::from_str::<Value>(last) else {
+        return false;
+    };
+    value.get("event").and_then(Value::as_str) == Some("terminal")
+        && value.get("run_id").and_then(Value::as_str).is_some()
+        && value.get("seq").and_then(Value::as_u64).is_some()
+        && value.get("stage").and_then(Value::as_str).is_some()
+}
