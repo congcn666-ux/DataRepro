@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D6-02](docs/tasks/records/D6-02.md) 在 feat/d6-02-channel。记录层已测，接入 Tauri 命令与 Channel。
+**下一步**　[D6-02](docs/tasks/records/D6-02.md) 在 feat/d6-02-channel。Rust 命令已接入。待实现前端补读和真实 IPC 冒烟。
 
 ## 换模型先核对
 
