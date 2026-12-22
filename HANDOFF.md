@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D6-03](docs/tasks/records/D6-03.md) 在 feat/d6-03-inspect。共享 inspect 已支持取消标志，接着把桌面 cancel 接到后台任务，并验证中断不重发与窗口路径。
+**下一步**　[D6-03](docs/tasks/records/D6-03.md) 在 feat/d6-03-inspect。取消与中断恢复已通过 Rust 测试，接着跑真实窗口冒烟、截图并开 PR。
 
 ## 换模型先核对
 

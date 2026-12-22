@@ -34,6 +34,25 @@ impl Journal {
             .map_err(|e| e.to_string())?;
         Ok(())
     }
+    pub fn last_kind(&self, run: &str) -> Result<Option<RunEventKind>, String> {
+        let body: Option<String> = self
+            .0
+            .query_row(
+                "SELECT body FROM progress WHERE run=? ORDER BY seq DESC LIMIT 1",
+                [run],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        match body {
+            Some(text) => {
+                let event: RunEvent =
+                    serde_json::from_str(&text).map_err(|_| "记录损坏".to_string())?;
+                Ok(Some(event.event))
+            }
+            None => Ok(None),
+        }
+    }
     pub fn load_result(&self, run: &str) -> Result<Value, String> {
         let (_, terminal) = self.head(run)?;
         if !terminal {

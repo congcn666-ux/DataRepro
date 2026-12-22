@@ -1,8 +1,8 @@
 use datarepro_infra::inspect_service::{
-    run_inspect, InspectFailure, InspectReport, InspectRequest,
+    run_inspect_with_cancel, InspectFailure, InspectReport, InspectRequest,
 };
 use serde_json::{json, Value};
-use std::{collections::HashMap, path::PathBuf};
+use std::{collections::HashMap, path::PathBuf, sync::atomic::AtomicBool};
 
 #[derive(Default)]
 pub struct Selection(HashMap<String, PathBuf>);
@@ -52,8 +52,11 @@ pub fn pick_file() -> Result<PathBuf, String> {
         .ok_or_else(|| "未选择文件".into())
 }
 
-pub fn inspect(request: &InspectRequest) -> Result<InspectReport, InspectFailure> {
-    run_inspect(request)
+pub fn inspect(
+    request: &InspectRequest,
+    cancel: Option<&AtomicBool>,
+) -> Result<InspectReport, InspectFailure> {
+    run_inspect_with_cancel(request, cancel)
 }
 
 pub fn summary(report: &InspectReport) -> Value {
@@ -77,7 +80,7 @@ fn inspect_real_csv_requires_local_selection() {
         .is_err());
     let id = selection.register(path).unwrap();
     let req = selection.request(&id, true).unwrap();
-    let report = inspect(&req).unwrap();
+    let report = inspect(&req, None).unwrap();
     assert_eq!(report.scope.scanned_rows(), 10);
     assert_eq!(report.header.columns.len(), 6);
     assert!(Selection::default().request(&id, false).is_err());
