@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D2-12](docs/tasks/records/D2-12.md) 在 `feat/d2-12-offline-acceptance` 验收通过（79 条测试、格式和严格 Clippy），核对合入后从同步的 main 开始 [D3-01](docs/tasks/D3.md#d3-01)。
+**下一步**　在 `feat/d3-01-adapter-registry` 继续 [D3-01](docs/tasks/records/D3-01.md)。先实现本机登记及修订校验，再接入 CLI。尚未运行测试。
 
 ## 换模型先核对
 
