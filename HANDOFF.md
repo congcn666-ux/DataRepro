@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d4-05-baseline-check` 继续 [D4-05](docs/tasks/records/D4-05.md)。先实现原件两次稳定命中、整表重建和仅表头判定，再决定能否搜索。
+**下一步**　在 `feat/d4-05-baseline-check` 继续 [D4-05](docs/tasks/records/D4-05.md)。核心基线判定已通过，下一步接入真实原件、整表重建和仅表头运行。
 
 ## 换模型先核对
 
