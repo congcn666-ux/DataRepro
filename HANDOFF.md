@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D5-02](docs/tasks/records/D5-02.md) 在 `feat/d5-02-case-pack`。案例包可移动到中文路径并重绑别名读取。下一步用真实 S1 约简样本打包，再跑全量回归。
+**下一步**　[D5-02](docs/tasks/records/D5-02.md) 在 `feat/d5-02-case-pack`。真实 S1 案例包已通过中文路径重绑和篡改拒绝。下一步跑全量回归，通过后写验收记录并开 PR。
 
 ## 换模型先核对
 
