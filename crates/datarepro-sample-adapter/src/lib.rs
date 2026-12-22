@@ -1,8 +1,10 @@
 //! 受控商品导入样例适配器（遵循 v1 接入契约）。
 //!
-//! 固定入口仅需 `--request <request.json>`，兼容探测入口用法：`datarepro-sample-adapter --variant <a|b> --request <request.json>`
+//! 固定入口仅需 `--request <request.json>`，兼容探测入口用法：`datarepro-sample-adapter --variant <a|b|c|empty> --request <request.json>`
 //! - `a`：正确保留文本货号（如 `"00123"` 与 `"123"` 严格区分）
 //! - `b`：已知缺陷行为——将纯数字货号按整数解析（去前导零）导致后行覆盖前行
+//! - `c`：修复版，行为与基准版 A 相同
+//! - `empty`：故意不写任何记录，用于验证目标消失但正向预期失败
 //!
 //! 每次运行在独立的 `work_dir` 中复制种子、执行 SQLite 事务提交、导出 `records.jsonl`，
 //! 并在记录文件完全落盘关闭后最后发布 `manifest.json`。
@@ -30,6 +32,10 @@ pub enum Variant {
     A,
     /// 将纯数字货号误转整数导致覆盖的缺陷版 B。
     B,
+    /// 修复版 C，正确保留文本货号。
+    C,
+    /// 故意不写任何记录的空导入。
+    Empty,
 }
 
 impl Variant {
@@ -37,6 +43,8 @@ impl Variant {
         match self {
             Self::A => concat!("datarepro-sample-adapter-a@", env!("CARGO_PKG_VERSION")),
             Self::B => concat!("datarepro-sample-adapter-b@", env!("CARGO_PKG_VERSION")),
+            Self::C => concat!("datarepro-sample-adapter-c@", env!("CARGO_PKG_VERSION")),
+            Self::Empty => concat!("datarepro-sample-adapter-empty@", env!("CARGO_PKG_VERSION")),
         }
     }
 }
@@ -71,11 +79,19 @@ fn run(
         match args[i].as_str() {
             "--variant" if variant.is_none() => {
                 i += 1;
-                let v = args.get(i).ok_or("--variant 缺少参数（a 或 b）")?;
+                let v = args
+                    .get(i)
+                    .ok_or("--variant 缺少参数（a、b、c 或 empty）")?;
                 variant = match v.as_str() {
                     "a" | "A" => Some(Variant::A),
                     "b" | "B" => Some(Variant::B),
-                    other => return Err(format!("不支持的 variant `{other}`，仅支持 a 或 b")),
+                    "c" | "C" => Some(Variant::C),
+                    "empty" | "EMPTY" => Some(Variant::Empty),
+                    other => {
+                        return Err(format!(
+                            "不支持的 variant `{other}`，仅支持 a、b、c 或 empty"
+                        ))
+                    }
                 };
             }
             "--request" if request_path.is_none() => {
@@ -88,7 +104,7 @@ fn run(
         i += 1;
     }
 
-    let variant = variant.ok_or("缺少必填参数 --variant <a|b>")?;
+    let variant = variant.ok_or("缺少必填参数 --variant <a|b|c|empty>")?;
     let request_path = request_path.ok_or("缺少必填参数 --request <path>")?;
 
     let req_raw = fs::read_to_string(&request_path)
@@ -238,6 +254,9 @@ fn import_csv(input: &Path, db_path: &Path, variant: Variant) -> SampleResult<u6
                 _ => Err(format!("第 {i} 行存在非文本单元格")),
             };
             let raw = text(0)?;
+            if variant == Variant::Empty {
+                continue;
+            }
             let sku = if variant == Variant::B
                 && raw.bytes().all(|b| b.is_ascii_digit())
                 && !raw.is_empty()
