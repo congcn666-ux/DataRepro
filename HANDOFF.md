@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D5-03](docs/tasks/records/D5-03.md) 在 `feat/d5-03-case-publish`。D5-02 已合入 main `39d79c6`。下一步实现反证判定，目标未命中、正向预期未失败、空断言或运行异常时拒绝发布。
+**下一步**　[D5-03](docs/tasks/records/D5-03.md) 在 `feat/d5-03-case-publish`。反证判定已通过。下一步在新目录重读案例，跑缺陷版 B，开放 `case` 发布，并拒绝覆盖已有包。
 
 ## 换模型先核对
 
