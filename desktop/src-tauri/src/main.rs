@@ -17,6 +17,40 @@ fn smoke_ready(window: tauri::WebviewWindow, heading: String, status: String) {
     window.close().expect("关闭冒烟窗口");
 }
 
+#[cfg(all(feature = "smoke", debug_assertions))]
+#[tauri::command]
+fn smoke_inspect(
+    channel: tauri::ipc::Channel<serde_json::Value>,
+    state: tauri::State<'_, std::sync::Arc<std::sync::Mutex<bridge::Bridge>>>,
+) -> datarepro_app::CommandEnvelope {
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/synthetic/s0/s0_left.csv");
+    let result = state
+        .lock()
+        .map_err(|_| "进度存储不可用".to_string())
+        .and_then(|mut bridge| bridge.register(path))
+        .and_then(|artifact_id| {
+            let req = serde_json::from_value(serde_json::json!({
+                "operation": "inspect",
+                "protocol": 1,
+                "request_id": "smoke-inspect",
+                "params": { "artifact_id": artifact_id, "full_scan": true }
+            }))
+            .map_err(|e| e.to_string())?;
+            bridge::Bridge::start_inspect(state.inner(), &req, channel)
+        });
+    result.unwrap_or_else(|message| {
+        datarepro_app::CommandEnvelope::err(
+            "inspect",
+            datarepro_core::ExitCode::InvalidInput,
+            datarepro_core::contract::ErrorCategory::InvalidInput,
+            message,
+            None,
+            false,
+        )
+    })
+}
+
 fn main() {
     let builder = tauri::Builder::default().setup(|app| {
         #[cfg(all(feature = "smoke", debug_assertions))]
@@ -35,7 +69,11 @@ fn main() {
     let builder = builder.invoke_handler(tauri::generate_handler![bridge::dispatch]);
     #[cfg(all(feature = "smoke", debug_assertions))]
     let builder = builder
-        .invoke_handler(tauri::generate_handler![bridge::dispatch, smoke_ready])
+        .invoke_handler(tauri::generate_handler![
+            bridge::dispatch,
+            smoke_ready,
+            smoke_inspect
+        ])
         .on_page_load(|view, payload| {
             if payload.event() == tauri::webview::PageLoadEvent::Finished {
                 eprintln!("WebView2 loaded");
