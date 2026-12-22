@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D5-07](docs/tasks/records/D5-07.md) 在 feat/d5-07-local-ci。本地 engine 与 D3-09 并行复跑通过。检查 PR #33 最新提交回归和产物。
+**下一步**　[D5-07](docs/tasks/records/D5-07.md) 在 feat/d5-07-local-ci。合成 CSV 统一 LF，D0-02 已复跑。等待 PR #33 最新完整回归并核验上传内容。
 
 ## 换模型先核对
 
