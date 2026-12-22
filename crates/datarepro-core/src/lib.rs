@@ -6,6 +6,7 @@ pub mod assertions;
 pub mod baseline;
 pub mod candidate_verdict;
 pub mod canonical;
+pub mod chunk_search;
 pub mod contract;
 pub mod diff;
 pub mod lifecycle;
