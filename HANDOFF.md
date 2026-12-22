@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d2-11-offline-benchmark` 继续 [D2-11](docs/tasks/records/D2-11.md)。D2-11 已完成本机测量，核对 PR 合入后从 main 开始 [D2-12](docs/tasks/D2.md#d2-12)。
+**下一步**　在 `feat/d2-12-offline-acceptance` 继续 [D2-12](docs/tasks/records/D2-12.md)。E02 测试失败，外部报告误报缺失。下一步检查报告索引写入和历史路径解析。
 
 ## 换模型先核对
 

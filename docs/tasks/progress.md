@@ -58,7 +58,7 @@
 - [x] [D2-09](D2.md#d2-09) 导出离线 HTML 与 JSON · F15/F16 · 前置 D2-07、D2-08 · 报告/导出 · 已完成 · feat/d2-09-report-export · [记录](records/D2-09.md)
 - [x] [D2-10](D2.md#d2-10) 实现历史索引与清理预览 · F01/F15 · 前置 D2-09 · 存储/历史 · 已完成 · feat/d2-10-history-cleanup · [记录](records/D2-10.md)
 - [x] [D2-11](D2.md#d2-11) 测量离线对照的资源开销 · F08/F15 · 前置 D2-07、D2-09 · 验证/性能 · 已完成 · feat/d2-11-offline-benchmark · [记录](records/D2-11.md)
-- [ ] [D2-12](D2.md#d2-12) 验收可单独交付的离线工具 · F07/F08/F15/F16 · 前置 D2-10、D2-11 · 集成/阶段验收 · 待办
+- [ ] [D2-12](D2.md#d2-12) 验收可单独交付的离线工具 · F07/F08/F15/F16 · 前置 D2-10、D2-11 · 集成/阶段验收 · 进行中 · feat/d2-12-offline-acceptance · [记录](records/D2-12.md)
 
 ## [D3　双版本导入](D3.md)
 
