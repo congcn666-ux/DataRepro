@@ -27,12 +27,12 @@ fn fixtures() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/synthetic/s1")
 }
 
-fn temp_root() -> PathBuf {
+fn temp_root(tag: &str) -> PathBuf {
     let nonce = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let dir = std::env::temp_dir().join(format!("d3-09-{}-{nonce}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("d3-09-{tag}-{}-{nonce}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     dir
 }
@@ -150,7 +150,7 @@ fn restore_work_inputs(project: &Path, original: &Path) {
 
 #[test]
 fn status_reports_terminal_sides_and_rejects_foreign_run() {
-    let root = temp_root();
+    let root = temp_root("status");
     let user = root.join("user");
     let dual = root.join("dual");
     fs::write(root.join("seed.dat"), b"fixed seed").unwrap();
@@ -392,7 +392,7 @@ fn wait_run_id(project: &Path) -> String {
 
 #[test]
 fn cross_process_cancel_stops_running_compare() {
-    let root = temp_root();
+    let root = temp_root("cancel");
     let user = root.join("user");
     let dual = root.join("dual");
     fs::write(root.join("seed.dat"), b"fixed seed").unwrap();
@@ -568,7 +568,7 @@ fn assert_e05_failure_report(root: &Path, user: &Path, run_id: &str, name: &str)
 
 #[test]
 fn e05_s3_timeout_and_truncate_do_not_invent_missing_rows() {
-    let root = temp_root();
+    let root = temp_root("e05");
     let user = root.join("user");
     let dual = root.join("dual");
     fs::write(root.join("seed.dat"), b"fixed seed").unwrap();
