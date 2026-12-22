@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D6-01](docs/tasks/records/D6-01.md) 在 feat/d6-01-desktop。原生构建成功。待 Selenium 真实启动、检查窗口和退出。
+**下一步**　[D6-01](docs/tasks/records/D6-01.md) 在 feat/d6-01-desktop。本机窗口冒烟通过。接入独立 Windows CI，核对干净构建与退出。
 
 ## 换模型先核对
 

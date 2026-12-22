@@ -1,0 +1,53 @@
+import { spawn, execFileSync } from "node:child_process";
+import { mkdirSync, readdirSync, writeFileSync, mkdtempSync } from "node:fs";
+import { resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import assert from "node:assert/strict";
+import { Builder, By, until } from "selenium-webdriver";
+
+const application = resolve("src-tauri/target/debug/datarepro-desktop.exe");
+const native = process.env.EDGE_DRIVER;
+assert(native, "请将 EDGE_DRIVER 设为匹配 WebView2 的 msedgedriver.exe 路径");
+const url = "http://127.0.0.1:4444";
+const out = resolve("artifacts");
+mkdirSync(out, { recursive: true });
+const cwd = mkdtempSync(resolve(out, "smoke-"));
+function instances() {
+  return execFileSync("tasklist", ["/FI", "IMAGENAME eq datarepro-desktop.exe", "/FO", "CSV", "/NH"],
+    { windowsHide: true }).toString().split(/\r?\n/).filter(line => line.includes("datarepro-desktop.exe"));
+}
+const before = instances();
+assert.equal(before.length, 0, "请先关闭已在运行的开发窗口");
+const server = spawn(resolve("artifacts/driver-tools/bin/tauri-driver.exe"),
+  ["--native-driver", resolve(native)], { cwd, windowsHide: true, stdio: "inherit" });
+let driver;
+try {
+  let ready = false;
+  for (let i = 0; i < 80; i++) {
+    assert.equal(server.exitCode, null, "驱动已退出");
+    const response = await fetch(url + "/status").catch(() => null);
+    if (response?.ok && (await response.json()).value.ready) {
+      ready = true;
+      break;
+    }
+    await delay(125);
+  }
+  assert(ready, "驱动未就绪");
+  driver = await new Builder().usingServer(url)
+    .withCapabilities({ browserName: "wry", "tauri:options": { application } }).build();
+  await driver.wait(until.elementLocated(By.css('[role="status"]')), 15000);
+  assert.equal(await driver.findElement(By.css("h1")).getText(), "DataRepro");
+  assert.equal(await driver.findElement(By.css('[role="status"]')).getText(), "尚未打开项目");
+  assert.equal(instances().length, 1);
+  const png = Buffer.from(await driver.takeScreenshot(), "base64");
+  writeFileSync(resolve(out, "window.png"), png);
+  console.log("WebView2", png.readUInt32BE(16), png.readUInt32BE(20));
+  await driver.quit();
+  driver = undefined;
+  for (let i = 0; i < 20 && instances().length; i++) await delay(250);
+  assert.equal(instances().length, 0, "桌面应用未退出");
+  assert.deepEqual(readdirSync(cwd), []);
+} finally {
+  await driver?.quit().catch(() => {});
+  server.kill();
+}
