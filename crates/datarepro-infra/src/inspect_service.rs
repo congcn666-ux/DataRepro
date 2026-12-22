@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use datarepro_core::assertions::{evaluate_side_assertions, CanonicalRecord};
 use datarepro_core::canonical::{canonicalize_raw_cell, CompositeKey};
@@ -24,7 +25,7 @@ use crate::input_intake::{detect_file_kind_from_prefix, DetectedFileKind};
 use crate::profiler_runner::{profile_csv_file, profile_xlsx_file, ProfileMode};
 use crate::project_store::ProjectStore;
 use crate::xlsx_preflight::{preflight_xlsx, XlsxPreflightReport};
-use crate::xlsx_reader::read_xlsx_rows;
+use crate::xlsx_reader::{read_xlsx_rows, XlsxReadError};
 
 /// `inspect` 请求参数。
 #[derive(Debug, Clone)]
@@ -83,8 +84,33 @@ pub struct InspectFailure {
     pub violations: Vec<ContractViolation>,
 }
 
+fn inspect_cancelled(flag: Option<&AtomicBool>) -> bool {
+    flag.is_some_and(|f| f.load(Ordering::Relaxed))
+}
+
+fn cancelled_inspect() -> InspectFailure {
+    InspectFailure {
+        exit_code: ExitCode::Incomplete,
+        category: ErrorCategory::Cancelled,
+        summary: "检查已取消".to_string(),
+        detail: None,
+        violations: vec![],
+    }
+}
+
 /// 执行 `inspect` 完整流水线（默认只读，仅在 `save_revision == true` 且无冲突时才冻结修订）。
 pub fn run_inspect(req: &InspectRequest) -> Result<InspectReport, InspectFailure> {
+    run_inspect_with_cancel(req, None)
+}
+
+/// 与 [`run_inspect`] 相同，并在剖析和复读过程中响应取消标志。
+pub fn run_inspect_with_cancel(
+    req: &InspectRequest,
+    cancel_flag: Option<&AtomicBool>,
+) -> Result<InspectReport, InspectFailure> {
+    if inspect_cancelled(cancel_flag) {
+        return Err(cancelled_inspect());
+    }
     if !req.input_path.exists() || !req.input_path.is_file() {
         return Err(InspectFailure {
             exit_code: ExitCode::InvalidInput,
@@ -139,14 +165,20 @@ pub fn run_inspect(req: &InspectRequest) -> Result<InspectReport, InspectFailure
         Vec<TabularRow>,
     ) = match detected_kind {
         DetectedFileKind::CsvText => {
-            let (prof, _) = profile_csv_file(&req.input_path, &req.csv_options, mode, None, None)
-                .map_err(|e| InspectFailure {
-                exit_code: ExitCode::InvalidInput,
-                category: ErrorCategory::InvalidInput,
-                summary: format!("CSV 剖析失败: {e}"),
-                detail: None,
-                violations: vec![],
-            })?;
+            let (prof, _) =
+                profile_csv_file(&req.input_path, &req.csv_options, mode, cancel_flag, None)
+                    .map_err(|e| InspectFailure {
+                        exit_code: ExitCode::InvalidInput,
+                        category: ErrorCategory::InvalidInput,
+                        summary: format!("CSV 剖析失败: {e}"),
+                        detail: None,
+                        violations: vec![],
+                    })?;
+            if matches!(prof.scope, ProfileScope::PartialCancelled { .. })
+                || inspect_cancelled(cancel_flag)
+            {
+                return Err(cancelled_inspect());
+            }
             let mut reader = CsvStreamReader::open_path(&req.input_path, req.csv_options.clone())
                 .map_err(|e| InspectFailure {
                 exit_code: ExitCode::InvalidInput,
@@ -163,6 +195,9 @@ pub fn run_inspect(req: &InspectRequest) -> Result<InspectReport, InspectFailure
                 PREVIEW_ROW_LIMIT
             };
             while (rows.len() as u64) < max_rows {
+                if inspect_cancelled(cancel_flag) {
+                    return Err(cancelled_inspect());
+                }
                 match reader.next_row() {
                     Ok(Some(r)) => rows.push(r),
                     Ok(None) => break,
@@ -200,21 +235,41 @@ pub fn run_inspect(req: &InspectRequest) -> Result<InspectReport, InspectFailure
                     violations: vec![],
                 });
             }
-            let (prof, _) = profile_xlsx_file(&req.input_path, mode, None, None).map_err(|e| {
-                InspectFailure {
-                    exit_code: ExitCode::InvalidInput,
-                    category: ErrorCategory::InvalidInput,
-                    summary: format!("XLSX 剖析失败: {e}"),
-                    detail: None,
-                    violations: vec![],
+            let (prof, _) =
+                profile_xlsx_file(&req.input_path, mode, cancel_flag, None).map_err(|e| {
+                    if matches!(
+                        e,
+                        crate::profiler_runner::ProfileRunError::Xlsx(XlsxReadError::Cancelled)
+                    ) || inspect_cancelled(cancel_flag)
+                    {
+                        cancelled_inspect()
+                    } else {
+                        InspectFailure {
+                            exit_code: ExitCode::InvalidInput,
+                            category: ErrorCategory::InvalidInput,
+                            summary: format!("XLSX 剖析失败: {e}"),
+                            detail: None,
+                            violations: vec![],
+                        }
+                    }
+                })?;
+            if matches!(prof.scope, ProfileScope::PartialCancelled { .. })
+                || inspect_cancelled(cancel_flag)
+            {
+                return Err(cancelled_inspect());
+            }
+            let read_out = read_xlsx_rows(&req.input_path, cancel_flag).map_err(|e| {
+                if matches!(e, XlsxReadError::Cancelled) {
+                    cancelled_inspect()
+                } else {
+                    InspectFailure {
+                        exit_code: ExitCode::InvalidInput,
+                        category: ErrorCategory::InvalidInput,
+                        summary: format!("XLSX 读取失败: {e}"),
+                        detail: None,
+                        violations: vec![],
+                    }
                 }
-            })?;
-            let read_out = read_xlsx_rows(&req.input_path, None).map_err(|e| InspectFailure {
-                exit_code: ExitCode::InvalidInput,
-                category: ErrorCategory::InvalidInput,
-                summary: format!("XLSX 读取失败: {e}"),
-                detail: None,
-                violations: vec![],
             })?;
             let rows = if req.full_scan {
                 read_out.rows
@@ -287,6 +342,10 @@ pub fn run_inspect(req: &InspectRequest) -> Result<InspectReport, InspectFailure
         vec![]
     };
 
+    if inspect_cancelled(cancel_flag) {
+        return Err(cancelled_inspect());
+    }
+
     let key_statistics = if !effective_key_cols.is_empty() {
         let mut analyzer = KeyUniquenessAnalyzer::new(&header.columns, &effective_key_cols)
             .map_err(|msg| InspectFailure {
@@ -297,6 +356,9 @@ pub fn run_inspect(req: &InspectRequest) -> Result<InspectReport, InspectFailure
                 violations: vec![],
             })?;
         for r in &rows_for_eval {
+            if inspect_cancelled(cancel_flag) {
+                return Err(cancelled_inspect());
+            }
             analyzer.push_row(r);
         }
         Some(analyzer.finish(profile.scope.is_full()))
@@ -315,6 +377,9 @@ pub fn run_inspect(req: &InspectRequest) -> Result<InspectReport, InspectFailure
         let mut normalized_key_counts: BTreeMap<String, u64> = BTreeMap::new();
 
         for row in &rows_for_eval {
+            if inspect_cancelled(cancel_flag) {
+                return Err(cancelled_inspect());
+            }
             let mut fields = BTreeMap::new();
             let mut row_has_conv_err = false;
             for (col_idx, col_name) in header.columns.iter().enumerate() {
@@ -455,4 +520,36 @@ fn resolve_input_key_columns(headers: &[String], contract: &CompareContract) -> 
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn s0_request() -> InspectRequest {
+        InspectRequest {
+            input_path: PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../tests/fixtures/synthetic/s0/s0_left.csv"),
+            project_dir: None,
+            contract_path: None,
+            full_scan: true,
+            key_columns: Vec::new(),
+            save_revision: false,
+            profile_id: None,
+            profile_name: String::new(),
+            edit_reason: String::new(),
+            csv_options: Default::default(),
+        }
+    }
+
+    #[test]
+    fn cancelled_inspect_returns_incomplete_without_report() {
+        let flag = AtomicBool::new(true);
+        let err = run_inspect_with_cancel(&s0_request(), Some(&flag)).unwrap_err();
+        assert_eq!(err.exit_code, ExitCode::Incomplete);
+        assert_eq!(err.category, ErrorCategory::Cancelled);
+        let report = run_inspect(&s0_request()).unwrap();
+        assert_eq!(report.scope.scanned_rows(), 10);
+    }
 }

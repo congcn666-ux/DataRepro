@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D6-03](docs/tasks/records/D6-03.md) 在 feat/d6-03-inspect。已接入受信 inspect 与历史补读，接着做取消释放、中断不重发和窗口验证。
+**下一步**　[D6-03](docs/tasks/records/D6-03.md) 在 feat/d6-03-inspect。共享 inspect 已支持取消标志，接着把桌面 cancel 接到后台任务，并验证中断不重发与窗口路径。
 
 ## 换模型先核对
 
