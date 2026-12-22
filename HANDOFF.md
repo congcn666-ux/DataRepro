@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D5-01](docs/tasks/records/D5-01.md) 已在 `feat/d5-01-case-expectation` 通过全量回归。下一步开 PR 合入 main，随后开始 D5-02 封装可迁移案例包。
+**下一步**　[D5-02](docs/tasks/records/D5-02.md) 在 `feat/d5-02-case-pack`。D5-01 已合入 main `ceb7b49`。下一步实现版本化案例清单校验，拒绝绝对路径、命令、凭据和未知主版本。
 
 ## 换模型先核对
 
