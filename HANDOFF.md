@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D3-05](docs/tasks/records/D3-05.md) 在 `feat/d3-05-process-tree` 通过本地验收（89 条常规测试、进程树与隔离场景、格式及严格 Clippy）。核对合入后从 main 开始 [D3-06](docs/tasks/D3.md#d3-06)。
+**下一步**　[D3-06](docs/tasks/records/D3-06.md) 在 `feat/d3-06-commit-manifest` 通过本地验收（90 条常规测试、清单反例、样例 A 真实提交、格式及严格 Clippy）。核对合入后从 main 开始 [D3-07](docs/tasks/D3.md#d3-07)。
 
 ## 换模型先核对
 

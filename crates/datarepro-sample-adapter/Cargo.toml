@@ -11,6 +11,7 @@ name = "datarepro-sample-adapter"
 path = "src/main.rs"
 
 [dependencies]
+chrono.workspace = true
 datarepro-core.workspace = true
 datarepro-infra.workspace = true
 serde_json.workspace = true
