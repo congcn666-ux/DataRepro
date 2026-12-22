@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d3-02-product-adapters` 继续 [D3-02](docs/tasks/records/D3-02.md)。事务回滚及空表测试通过，继续比对 S1 全量和反序预期。
+**下一步**　在 `feat/d3-02-product-adapters` 继续 [D3-02](docs/tasks/records/D3-02.md)。S1 和反序逐行核验通过，待 release 构建和全量回归。
 
 ## 换模型先核对
 

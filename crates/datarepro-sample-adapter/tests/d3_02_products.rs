@@ -125,3 +125,116 @@ fn failed_import_rolls_back_without_publishing() {
         .unwrap();
     assert_eq!(rows, 0);
 }
+
+fn fixture(name: &str) -> String {
+    fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/synthetic/s1")
+            .join(name),
+    )
+    .unwrap()
+}
+
+fn check_expected(rows: &[RecordLine], name: &str) {
+    use datarepro_core::contract::TypedValue::*;
+    let expected = fixture(name);
+    assert_eq!(expected.lines().count(), rows.len() + 1);
+    for (i, (item, line)) in rows.iter().zip(expected.lines().skip(1)).enumerate() {
+        let c: Vec<_> = line.split(',').collect();
+        assert_eq!(c.len(), 6);
+        assert_eq!(item.ordinal, i as u64 + 1);
+        assert_eq!(item.fields.len(), 6);
+        assert_eq!(item.fields["sku"], Text(c[0].into()));
+        assert_eq!(item.fields["product_name"], Text(c[1].into()));
+        assert_eq!(item.fields["qty"], Integer(c[2].parse().unwrap()));
+        assert_eq!(item.fields["unit_price"], Decimal(c[3].into()));
+        assert_eq!(item.fields["amount"], Decimal(c[4].into()));
+        assert_eq!(item.fields["updated_at"], DateTime(c[5].into()));
+    }
+}
+
+#[test]
+fn s1_full_rows_and_trace_in_both_orders() {
+    let oracle: serde_json::Value = serde_json::from_str(&fixture("s1_expected.json")).unwrap();
+    for (file, prefix, modified) in [
+        ("s1_input.csv", "s1", true),
+        ("s1_input_reversed_conflict.csv", "s1_rev", false),
+    ] {
+        let input = fixture(file);
+        let left = Trial::new(&input).records(A);
+        let right = Trial::new(&input).records(B);
+        assert_eq!((left.len(), right.len()), (1000, 999));
+        check_expected(&left, &format!("{prefix}_output_a.csv"));
+        check_expected(&right, &format!("{prefix}_output_b.csv"));
+        let mut baseline = std::collections::BTreeMap::new();
+        for item in &left {
+            let sku = &item.fields["sku"];
+            let datarepro_core::contract::TypedValue::Text(key) = sku else {
+                panic!("要求文本键")
+            };
+            assert!(baseline.insert(key.clone(), item).is_none());
+            assert_eq!(item.source_refs.len(), 1);
+            assert_eq!(item.source_refs[0].origin_row, Some(item.ordinal));
+        }
+        let mut same = 0;
+        for item in &right {
+            let datarepro_core::contract::TypedValue::Text(key) = &item.fields["sku"] else {
+                panic!("要求文本键")
+            };
+            let original = baseline.remove(key).unwrap();
+            if key == "123" {
+                let refs: Vec<_> = item
+                    .source_refs
+                    .iter()
+                    .map(|s| {
+                        (
+                            s.logical_row,
+                            s.origin_row,
+                            s.physical_start_row,
+                            s.physical_end_row,
+                        )
+                    })
+                    .collect();
+                assert_eq!(refs, [(44, Some(44), 45, 45), (799, Some(799), 800, 800)]);
+            }
+            let changed: Vec<_> = item
+                .fields
+                .keys()
+                .filter(|k| *k != "updated_at" && item.fields[*k] != original.fields[*k])
+                .collect();
+            if changed.is_empty() {
+                same += 1;
+            } else {
+                assert!(modified && key == "123");
+                let fields = oracle["expected_modified_keys"][0]["changed_fields"]
+                    .as_object()
+                    .unwrap();
+                assert_eq!(changed.len(), fields.len());
+                for field in changed {
+                    let value = |r: &RecordLine| {
+                        serde_json::to_value(&r.fields[field]).unwrap()["value"]
+                            .to_string()
+                            .trim_matches('"')
+                            .to_owned()
+                    };
+                    assert_eq!(value(original), fields[field]["a"]);
+                    assert_eq!(value(item), fields[field]["b"]);
+                }
+            }
+        }
+        assert_eq!(same, if modified { 998 } else { 999 });
+        assert_eq!(baseline.into_keys().collect::<Vec<_>>(), ["00123"]);
+    }
+}
+
+#[test]
+fn no_leading_zero_versions_agree_with_multiline_source() {
+    let csv=format!("{HEADER}123,\"Tea,\nGreen\",2,1.20,2.40,2026-01-02T00:00:00Z\nP0001,Cup,1,3.00,3.00,2026-01-03T00:00:00Z\n");
+    let left = Trial::new(&csv).records(A);
+    let right = Trial::new(&csv).records(B);
+    assert_eq!(left, right);
+    assert_eq!(left.len(), 2);
+    let span = &left[0].source_refs[0];
+    assert_eq!((span.physical_start_row, span.physical_end_row), (2, 3));
+    assert_eq!(left[1].source_refs[0].physical_start_row, 4);
+}
