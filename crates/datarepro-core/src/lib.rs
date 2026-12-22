@@ -12,6 +12,7 @@ pub mod profiler;
 pub mod project;
 pub mod report;
 pub mod rules;
+pub mod source_trace;
 pub mod tabular;
 
 use serde::{Deserialize, Serialize};
