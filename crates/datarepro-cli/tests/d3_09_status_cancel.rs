@@ -522,3 +522,153 @@ fn cross_process_cancel_stops_running_compare() {
     restore_work_inputs(&dual, &root.join("s1.csv"));
     let _ = fs::remove_dir_all(root);
 }
+
+fn assert_e05_failure_report(root: &Path, user: &Path, run_id: &str, name: &str) {
+    let out_dir = root.join(format!("report-{name}"));
+    fs::create_dir(&out_dir).unwrap();
+    cli(
+        root,
+        user,
+        &[
+            "report",
+            "--project",
+            "dual",
+            "--run-id",
+            run_id,
+            "--out-dir",
+            out_dir.to_str().unwrap(),
+            "--name",
+            name,
+            "--format",
+            "json",
+        ],
+        0,
+    );
+    let report: Value =
+        serde_json::from_slice(&fs::read(out_dir.join(format!("{name}.json"))).unwrap()).unwrap();
+    assert!(report["summary"].is_null());
+    assert_eq!(report["read_scope"]["left_row_count"], 1000);
+    assert!(report["read_scope"]["right_row_count"].is_null());
+    assert_eq!(report["preview_items"].as_array().unwrap().len(), 0);
+    assert_eq!(report["truncation"]["total_diff_items"], 0);
+    let diags = report["diagnostics"].as_array().unwrap();
+    assert!(diags.iter().any(|d| d["side"] == "right"));
+    assert!(!diags.iter().any(|d| d["side"] == "left"));
+    assert!(report["unexecuted_steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|v| v.as_str() == Some("snapshot_diff_merge")));
+    assert!(report["limitations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|v| v.as_str().unwrap().contains("未执行双快照差异归并")));
+}
+
+#[test]
+fn e05_s3_timeout_and_truncate_do_not_invent_missing_rows() {
+    let root = temp_root();
+    let user = root.join("user");
+    let dual = root.join("dual");
+    fs::write(root.join("seed.dat"), b"fixed seed").unwrap();
+    fs::copy(fixtures().join("s1_input.csv"), root.join("s1.csv")).unwrap();
+    write_s1_contract(&root.join("contract.json"));
+    cli(
+        &root,
+        &user,
+        &[
+            "project", "init", "--dir", "dual", "--name", "dual", "--mode", "dual",
+        ],
+        0,
+    );
+    let left = register(
+        &root,
+        &user,
+        "sample-a",
+        adapter_bin("datarepro-sample-adapter-a").to_str().unwrap(),
+        &format!("datarepro-sample-adapter-a@{}", env!("CARGO_PKG_VERSION")),
+    );
+
+    let timeout_exe = install_s3(&root, "timeout");
+    let timeout_pin = register(
+        &root,
+        &user,
+        "s3-timeout",
+        timeout_exe.to_str().unwrap(),
+        "s3-timeout@0.1.0",
+    );
+    let timed = cli(
+        &root,
+        &user,
+        &[
+            "compare",
+            "--project",
+            "dual",
+            "--input",
+            "s1.csv",
+            "--seed",
+            "seed.dat",
+            "--left-adapter",
+            left.to_str().unwrap(),
+            "--right-adapter",
+            timeout_pin.to_str().unwrap(),
+            "--contract",
+            "contract.json",
+            "--timeout-ms",
+            "1500",
+        ],
+        4,
+    );
+    let timeout_run = timed["data"]["manifest"]["run_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(timed["data"]["manifest"]["status"], "failed");
+    assert!(timed["data"]["manifest"]["summary"].is_null());
+    assert_eq!(timed["data"]["manifest"]["total_diff_items"], 0);
+    assert_eq!(timed["data"]["manifest"]["left_commit_status"], "committed");
+    assert_e05_failure_report(&root, &user, &timeout_run, "e05_timeout");
+    println!("e05 timeout run={timeout_run} exit=4 no_false_missing");
+
+    let truncate_exe = install_s3(&root, "truncate");
+    let truncate_pin = register(
+        &root,
+        &user,
+        "s3-truncate",
+        truncate_exe.to_str().unwrap(),
+        "s3-truncate@0.1.0",
+    );
+    let truncated = cli(
+        &root,
+        &user,
+        &[
+            "compare",
+            "--project",
+            "dual",
+            "--input",
+            "s1.csv",
+            "--seed",
+            "seed.dat",
+            "--left-adapter",
+            left.to_str().unwrap(),
+            "--right-adapter",
+            truncate_pin.to_str().unwrap(),
+            "--contract",
+            "contract.json",
+        ],
+        3,
+    );
+    let truncate_run = truncated["data"]["manifest"]["run_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(truncated["data"]["manifest"]["status"], "failed");
+    assert!(truncated["data"]["manifest"]["summary"].is_null());
+    assert_eq!(truncated["data"]["manifest"]["total_diff_items"], 0);
+    assert_e05_failure_report(&root, &user, &truncate_run, "e05_truncate");
+    println!("e05 truncate run={truncate_run} exit=3 no_false_missing");
+
+    restore_work_inputs(&dual, &root.join("s1.csv"));
+    let _ = fs::remove_dir_all(root);
+}

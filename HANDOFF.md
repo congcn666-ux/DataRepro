@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d3-09-status-cancel` 继续 [D3-09](docs/tasks/records/D3-09.md)。跨进程取消已能停止右侧导入。下一步用 S3 超时和截断核对失败报告，确认不出现整表缺失。
+**下一步**　在 `feat/d3-09-status-cancel` 继续 [D3-09](docs/tasks/records/D3-09.md)。E05 超时与截断失败报告已通过。下一步做全量回归，再开 PR 合入。
 
 ## 换模型先核对
 
