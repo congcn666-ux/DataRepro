@@ -74,7 +74,7 @@ enum Commands {
     /// 固化并发布可复跑回归案例包（D5-03 开放）
     Case(CaseCliArgs),
     /// 对修复版执行小样本与全量复测（D5-06 开放）
-    Verify(StubArgs),
+    Verify(VerifyCliArgs),
     /// 查询运行状态与历史摘要（D3-09 开放）
     Status(RunCliArgs),
     /// 请求取消活动运行（D3-09 开放）
@@ -334,11 +334,38 @@ struct CaseCliArgs {
     timeout_ms: u64,
 }
 
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum VerifyScope {
+    Quick,
+    Full,
+}
+
 #[derive(Debug, Args)]
-struct StubArgs {
-    /// 透传参数（当前尚未开放，仅用于准确拦截并返回未启用提示）
-    #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
-    _args: Vec<String>,
+struct VerifyCliArgs {
+    /// 项目目录路径
+    #[arg(long)]
+    project: PathBuf,
+    /// 已发布案例包目录
+    #[arg(long)]
+    pack: PathBuf,
+    /// 验证范围：quick 或 full
+    #[arg(long, value_enum)]
+    scope: VerifyScope,
+    /// 基准适配器引用 JSON
+    #[arg(long = "baseline-adapter")]
+    baseline_adapter: PathBuf,
+    /// 修复版适配器引用 JSON
+    #[arg(long = "candidate-adapter")]
+    candidate_adapter: PathBuf,
+    /// 完整验证所需原件。快速范围可省略
+    #[arg(long)]
+    original: Option<PathBuf>,
+    /// 单侧超时毫秒
+    #[arg(long, default_value_t = 30_000)]
+    timeout_ms: u64,
+    /// 可选：写出与 JSON 结论一致的离线报告目录
+    #[arg(long = "report-dir")]
+    report_dir: Option<PathBuf>,
 }
 
 fn main() {
@@ -379,23 +406,12 @@ fn execute(args: &[OsString], stdout: &mut impl Write, stderr: &mut impl Write) 
             return handle_reduce(args, cli.json, cli.events, stdout, stderr);
         }
         Some(Commands::Case(args)) => handle_case(args),
-        Some(Commands::Verify(_)) => not_enabled("verify", "D5-06"),
+        Some(Commands::Verify(args)) => handle_verify(args),
         Some(Commands::Status(args)) => handle_status(args),
         Some(Commands::Cancel(args)) => handle_cancel(args),
     };
 
     emit_envelope(&envelope, cli.json, cli.events, stdout, stderr)
-}
-
-fn not_enabled(command: &str, milestone: &str) -> CommandEnvelope {
-    CommandEnvelope::err(
-        command,
-        ExitCode::InvalidInput,
-        ErrorCategory::InvalidInput,
-        format!("命令 `{command}` 尚未在当前版本开放（计划于 {milestone} 接入）"),
-        None,
-        false,
-    )
 }
 
 fn handle_report(args: ReportCliArgs) -> CommandEnvelope {
@@ -660,6 +676,183 @@ fn handle_case(args: CaseCliArgs) -> CommandEnvelope {
             false,
         ),
     }
+}
+
+fn handle_verify(args: VerifyCliArgs) -> CommandEnvelope {
+    let baseline = match load_adapter_ref(&args.baseline_adapter) {
+        Ok(v) => v,
+        Err(fail) => {
+            return CommandEnvelope::err(
+                "verify",
+                fail.exit_code,
+                fail.category,
+                fail.summary,
+                fail.detail,
+                false,
+            )
+        }
+    };
+    let candidate = match load_adapter_ref(&args.candidate_adapter) {
+        Ok(v) => v,
+        Err(fail) => {
+            return CommandEnvelope::err(
+                "verify",
+                fail.exit_code,
+                fail.category,
+                fail.summary,
+                fail.detail,
+                false,
+            )
+        }
+    };
+
+    let payload = match args.scope {
+        VerifyScope::Quick => {
+            match datarepro_infra::case_verify::run_quick_verify(
+                &datarepro_infra::case_verify::QuickVerifyRequest {
+                    project_dir: args.project.clone(),
+                    pack_dir: args.pack.clone(),
+                    baseline_adapter: baseline,
+                    candidate_adapter: candidate,
+                    timeout_ms: args.timeout_ms,
+                },
+            ) {
+                Ok(report) => serde_json::json!({
+                    "scope": "quick",
+                    "case_id": report.case_id,
+                    "sample_digest": report.sample_digest,
+                    "seed_digest": report.seed_digest,
+                    "run_id": report.run_id,
+                    "original_target": report.judgment.original_target,
+                    "positives_passed": report.judgment.positives_passed,
+                    "extra_change_count": report.judgment.extra_change_count,
+                    "rule_failure_count": report.judgment.rule_failure_count,
+                    "reduce_verification": "case_pack_loaded",
+                    "unexecuted_scope": "full",
+                    "original_status": "not_requested",
+                    "conclusion": report.judgment.conclusion,
+                    "full_pass": false,
+                    "quick": report.judgment,
+                }),
+                Err(err) => {
+                    return CommandEnvelope::err(
+                        "verify",
+                        ExitCode::InvalidInput,
+                        ErrorCategory::InvalidInput,
+                        err.to_string(),
+                        None,
+                        false,
+                    )
+                }
+            }
+        }
+        VerifyScope::Full => {
+            match datarepro_infra::case_verify::run_full_verify(
+                &datarepro_infra::case_verify::FullVerifyRequest {
+                    project_dir: args.project.clone(),
+                    pack_dir: args.pack.clone(),
+                    original_path: args.original.clone(),
+                    baseline_adapter: baseline,
+                    candidate_adapter: candidate,
+                    timeout_ms: args.timeout_ms,
+                },
+            ) {
+                Ok(report) => serde_json::json!({
+                    "scope": "full",
+                    "case_id": report.case_id,
+                    "sample_digest": report.sample_digest,
+                    "seed_digest": report.seed_digest,
+                    "original_digest": report.original_digest,
+                    "run_id": report.run_id,
+                    "original_target": report.quick.original_target,
+                    "positives_passed": report.quick.positives_passed && report.full.positives_passed,
+                    "extra_change_count": report.full.extra_change_count,
+                    "rule_failure_count": report.full.rule_failure_count,
+                    "reduce_verification": "case_pack_loaded",
+                    "unexecuted_scope": if report.full.full_scope_executed { serde_json::Value::Null } else { serde_json::json!("full") },
+                    "original_status": report.full.original,
+                    "new_diff_keys": report.new_diff_keys,
+                    "conclusion": report.combined.conclusion,
+                    "full_pass": report.combined.full_pass,
+                    "quick": report.quick,
+                    "full": report.full,
+                    "combined": report.combined,
+                }),
+                Err(err) => {
+                    return CommandEnvelope::err(
+                        "verify",
+                        ExitCode::InvalidInput,
+                        ErrorCategory::InvalidInput,
+                        err.to_string(),
+                        None,
+                        false,
+                    )
+                }
+            }
+        }
+    };
+
+    if let Some(dir) = &args.report_dir {
+        if let Err(err) = std::fs::create_dir_all(dir) {
+            return CommandEnvelope::err(
+                "verify",
+                ExitCode::ExecutionError,
+                ErrorCategory::ExecutionFailed,
+                format!("无法创建报告目录: {err}"),
+                None,
+                false,
+            );
+        }
+        let path = dir.join("verify-report.json");
+        if path.exists() {
+            return CommandEnvelope::err(
+                "verify",
+                ExitCode::InvalidInput,
+                ErrorCategory::InvalidInput,
+                "离线报告已存在，拒绝覆盖",
+                None,
+                false,
+            );
+        }
+        if let Err(err) = std::fs::write(&path, serde_json::to_vec_pretty(&payload).unwrap()) {
+            return CommandEnvelope::err(
+                "verify",
+                ExitCode::ExecutionError,
+                ErrorCategory::ExecutionFailed,
+                format!("无法写出离线报告: {err}"),
+                None,
+                false,
+            );
+        }
+    }
+
+    verify_envelope(args.scope, payload)
+}
+
+fn verify_envelope(scope: VerifyScope, payload: serde_json::Value) -> CommandEnvelope {
+    let conclusion = payload["conclusion"].as_str().unwrap_or("");
+    let (exit, summary) = match (scope, conclusion) {
+        (VerifyScope::Quick, "quick_pass") => {
+            (ExitCode::Ok, "快速验证通过，未执行全量".to_string())
+        }
+        (VerifyScope::Full, "full_pass") => (ExitCode::Ok, "双范围完全通过".to_string()),
+        (VerifyScope::Full, "missing_original") => (
+            ExitCode::Incomplete,
+            format!(
+                "请求完整验证但缺原件，小表结论 {}",
+                payload["quick"]["conclusion"].as_str().unwrap_or("unknown")
+            ),
+        ),
+        (_, "execution_failed") | (_, "commit_failed") => (
+            ExitCode::ExecutionError,
+            format!("验证执行失败: {conclusion}"),
+        ),
+        _ => (
+            ExitCode::BusinessFailure,
+            format!("验证未通过: {conclusion}"),
+        ),
+    };
+    CommandEnvelope::with_data_and_exit("verify", exit, summary, &payload, None)
 }
 
 fn handle_target(args: TargetCliArgs) -> CommandEnvelope {
