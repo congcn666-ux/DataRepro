@@ -98,6 +98,12 @@ pub fn build_report_summary_from_manifest(
         );
     }
 
+    if manifest.left_source_kind == SnapshotSourceKind::CommittedImport
+        || manifest.right_source_kind == SnapshotSourceKind::CommittedImport
+    {
+        limitations.push("本次为样例或本机登记适配器接入，不能代替真实导入器试点。".to_string());
+    }
+
     if !manifest.reduction_allowed {
         if let Some(ref reason) = manifest.reduction_disabled_reason {
             limitations.push(reason.clone());

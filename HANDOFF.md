@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d3-10-m1-acceptance` 继续 [D3-10](docs/tasks/records/D3-10.md)。从 21201f8 开工。下一步把 CLI 与样例适配器安装到独立目录并核对版本命令。
+**下一步**　在 `feat/d3-10-m1-acceptance` 继续 [D3-10](docs/tasks/records/D3-10.md)。独立安装 CLI 已重跑 D1/D2/D3，S1 三次业务差异一致。下一步做全量回归并写阶段结论。
 
 ## 换模型先核对
 
