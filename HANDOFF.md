@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d3-09-status-cancel` 继续 [D3-09](docs/tasks/records/D3-09.md)。status 已能查询终态与失败侧，下一步开放 cancel 写入单次标记，终态重复取消保持原值。
+**下一步**　在 `feat/d3-09-status-cancel` 继续 [D3-09](docs/tasks/records/D3-09.md)。cancel 已能写入单次标记，终态重复取消保持原值。下一步让双导入运行消费该标记并回收进程。
 
 ## 换模型先核对
 

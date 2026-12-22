@@ -312,6 +312,52 @@ fn status_reports_terminal_sides_and_rejects_foreign_run() {
         fail_id, sides
     );
 
+    let recancel_ok = cli(
+        &root,
+        &user,
+        &["cancel", "--project", "dual", "--run-id", &run_id],
+        0,
+    );
+    assert_eq!(recancel_ok["data"]["unchanged"], true);
+    assert_eq!(recancel_ok["data"]["accepted"], false);
+    assert_eq!(recancel_ok["data"]["status"], "completed");
+    let recancel_ok_again = cli(
+        &root,
+        &user,
+        &["cancel", "--project", "dual", "--run-id", &run_id],
+        0,
+    );
+    assert_eq!(recancel_ok_again["data"]["status"], "completed");
+    assert_eq!(recancel_ok_again["data"]["unchanged"], true);
+
+    let recancel_fail = cli(
+        &root,
+        &user,
+        &["cancel", "--project", "dual", "--run-id", &fail_id],
+        0,
+    );
+    assert_eq!(recancel_fail["data"]["unchanged"], true);
+    assert_eq!(recancel_fail["data"]["status"], "failed");
+    let still_failed = cli(
+        &root,
+        &user,
+        &["status", "--project", "dual", "--run-id", &fail_id],
+        0,
+    );
+    assert_eq!(still_failed["data"]["status"], "failed");
+
+    let foreign_cancel = cli(
+        &root,
+        &user,
+        &["cancel", "--project", "other", "--run-id", &run_id],
+        2,
+    );
+    assert!(foreign_cancel["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("本项目没有该任务"));
+    println!("terminal recancel kept completed/failed; foreign cancel rejected");
+
     restore_work_inputs(&dual, &root.join("s1.csv"));
     let _ = fs::remove_dir_all(root);
 }
