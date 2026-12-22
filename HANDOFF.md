@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d3-02-product-adapters` 继续 [D3-02](docs/tasks/records/D3-02.md)。固定入口与 D0 重放共 2 条测试通过，下一步改为从实际事务提交结果导出，并核对 S1。
+**下一步**　在 `feat/d3-02-product-adapters` 继续 [D3-02](docs/tasks/records/D3-02.md)。事务回滚及空表测试通过，继续比对 S1 全量和反序预期。
 
 ## 换模型先核对
 

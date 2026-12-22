@@ -99,3 +99,29 @@ fn fixed_binaries_reject_switches_and_commit_header_only_input() {
         assert!(w.records(bin).is_empty());
     }
 }
+
+#[test]
+fn failed_import_rolls_back_without_publishing() {
+    let w=Trial::new(&format!("{HEADER}ok,Tea,1,2.00,2.00,2026-01-01T00:00:00Z\nbad,Milk,2,invalid,4.00,2026-01-01T00:00:00Z\n"));
+    assert!(!w.invoke(A, &[]).status.success());
+    for file in [
+        "out/manifest.json",
+        "out/records.jsonl",
+        "work/committed_state.json",
+    ] {
+        assert!(!w.0.join(file).exists());
+    }
+    let db = rusqlite::Connection::open_with_flags(
+        w.0.join("work/products.sqlite"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    let rows: i64 = db
+        .query_row(
+            "SELECT (SELECT COUNT(*) FROM products)+(SELECT COUNT(*) FROM sources)",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(rows, 0);
+}

@@ -423,6 +423,7 @@ version = "0.1.0"
 dependencies = [
  "datarepro-core",
  "datarepro-infra",
+ "rusqlite",
  "serde_json",
 ]
 
