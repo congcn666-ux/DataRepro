@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D5-04](docs/tasks/records/D5-04.md) 在 `feat/d5-04-quick-verify`。空导入与正确 C 的精简样本验证已通过。下一步跑全量回归，通过后写验收记录并开 PR。
+**下一步**　[D5-04](docs/tasks/records/D5-04.md) 验收记录已写入 `feat/d5-04-quick-verify`。全量回归已通过。下一步开 PR 并合入 main，随后开始 D5-05。
 
 ## 换模型先核对
 
