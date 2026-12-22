@@ -1,13 +1,17 @@
 //! 验收适配器完成清单。进程退出 0 本身不能生成有效快照。
 use crate::adapter_process::ProcessResult;
 use crate::adapter_registry::{AdapterRef, AdapterRegistry};
+use crate::artifact_publish::{publish_staged_snapshot, PublishedSnapshotManifest};
 use crate::hash::sha256_file_prefixed;
 use crate::invocation::InvocationWorkspace;
+use crate::project_store::ProjectStore;
+use crate::snapshot_store::{SnapshotSide, SnapshotStore};
 use datarepro_core::contract::{
     manifest_is_acceptable_for_compare, parse_and_validate_manifest,
     parse_and_validate_record_line, CompletionManifest, FieldSchema, FieldType, RecordLine,
     SnapshotSourceKind, TypedValue,
 };
+use datarepro_core::rules::CompiledContract;
 use std::{
     fs::{self, File},
     io::{BufRead, BufReader},
@@ -160,6 +164,22 @@ fn type_matches(expected: FieldType, value: &TypedValue) -> bool {
             | (FieldType::Date, TypedValue::Date(_))
             | (FieldType::DateTime, TypedValue::DateTime(_))
     )
+}
+
+/// 验收通过后写入暂存快照，并复用 D2 的原子发布流程。
+pub fn publish_accepted_commit(
+    project: &ProjectStore,
+    store: &mut SnapshotStore,
+    run_id: &str,
+    side: SnapshotSide,
+    accepted: &AcceptedCommit,
+    compiled: &CompiledContract,
+) -> Result<PublishedSnapshotManifest, CommitAcceptError> {
+    let summary = store
+        .ingest_accepted_commit(side, accepted, compiled, None)
+        .map_err(|e| reject(e.to_string()))?;
+    publish_staged_snapshot(project, store, run_id, &summary.snapshot_id, None)
+        .map_err(|e| reject(e.to_string()))
 }
 
 fn reject(message: impl Into<String>) -> CommitAcceptError {

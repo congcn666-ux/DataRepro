@@ -8,13 +8,17 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
-use std::io::Read;
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 
 use chrono::Utc;
 use datarepro_core::assertions::{evaluate_side_assertions, CanonicalRecord};
-use datarepro_core::canonical::{canonicalize_raw_cell, CanonicalValue, CompositeKey};
-use datarepro_core::contract::{CommitStatus, FieldSchema, SnapshotSourceKind, SourceRef};
+use datarepro_core::canonical::{
+    canonicalize_raw_cell, canonicalize_typed_value, CanonicalValue, CompositeKey,
+};
+use datarepro_core::contract::{
+    parse_and_validate_record_line, CommitStatus, FieldSchema, SnapshotSourceKind, SourceRef,
+};
 use datarepro_core::rules::CompiledContract;
 use datarepro_core::tabular::{CsvReadOptions, TabularRow};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -22,6 +26,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use uuid::Uuid;
 
+use crate::commit_accept::AcceptedCommit;
 use crate::csv_reader::{CsvReadError, CsvStreamReader};
 use crate::hash::sha256_file_prefixed;
 use crate::input_intake::{detect_file_kind_from_prefix, DetectedFileKind};
@@ -641,6 +646,221 @@ impl SnapshotStore {
         Ok(out)
     }
 
+    /// 将已验收的真实提交记录写入暂存快照。提交状态固定为 committed。
+    pub fn ingest_accepted_commit(
+        &mut self,
+        side: SnapshotSide,
+        accepted: &AcceptedCommit,
+        compiled: &CompiledContract,
+        fail_after_rows: Option<u64>,
+    ) -> Result<SnapshotSummary, SnapshotIngestError> {
+        let source_digest = sha256_file_prefixed(&accepted.records_path)
+            .map_err(SnapshotIngestError::ExecutionFailed)?;
+        if source_digest != accepted.manifest.records_digest {
+            return Err(SnapshotIngestError::InvalidInput(
+                "已验收记录摘要在写入前发生变化".to_string(),
+            ));
+        }
+        let file = File::open(&accepted.records_path)?;
+        let mut lines = BufReader::new(file).lines();
+        let fields_schema = accepted.manifest.fields.clone();
+        let fields_json = serde_json::to_string(&fields_schema)?;
+        let snapshot_id = format!("snp_{}_{}", side.as_str(), Uuid::new_v4().simple());
+        let now = Utc::now().to_rfc3339();
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "INSERT INTO snapshots (
+                snapshot_id, side, source_kind, commit_status, source_digest,
+                row_count, valid_key_rows, invalid_key_rows, duplicate_group_count,
+                duplicate_row_count, conversion_error_rows, blocking_assertion_failures,
+                fields_json, state, created_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, 0, 0, 0, 0, 0, 0, 0, ?6, 'staging', ?7)",
+            params![
+                snapshot_id,
+                side.as_str(),
+                "committed_import",
+                "committed",
+                source_digest,
+                fields_json,
+                now
+            ],
+        )?;
+
+        let mut row_count = 0u64;
+        let mut valid_key_rows = 0u64;
+        let mut invalid_key_rows = 0u64;
+        let mut conversion_error_rows = 0u64;
+        let mut key_counts: BTreeMap<String, u64> = BTreeMap::new();
+        let mut assertion_batch: Vec<CanonicalRecord> = Vec::with_capacity(INGEST_BATCH_SIZE);
+        let mut blocking_assertion_failures = 0u64;
+        {
+            let mut insert_rec = tx.prepare_cached(
+                "INSERT INTO snapshot_records (
+                    snapshot_id, ordinal, key_token, key_valid, key_error,
+                    canonical_json, raw_json, source_ref_json
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            )?;
+            let mut insert_fail = tx.prepare_cached(
+                "INSERT INTO snapshot_assertion_failures (
+                    snapshot_id, ordinal, rule_id, severity, field, observed_value, reason
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            )?;
+            while let Some(line) = lines.next().transpose()? {
+                if line.is_empty() {
+                    return Err(SnapshotIngestError::InvalidInput(
+                        "已验收记录文件出现空行".to_string(),
+                    ));
+                }
+                row_count += 1;
+                if fail_after_rows.is_some_and(|limit| row_count > limit) {
+                    return Err(SnapshotIngestError::ExecutionFailed(format!(
+                        "注入写入中断（第 {row_count} 行）"
+                    )));
+                }
+                let record = parse_and_validate_record_line(&line)
+                    .map_err(|e| SnapshotIngestError::InvalidInput(e.to_string()))?;
+                if record.ordinal != row_count {
+                    return Err(SnapshotIngestError::InvalidInput(format!(
+                        "记录序号不连续：期望 {row_count}，实际 {}",
+                        record.ordinal
+                    )));
+                }
+                let mut canonical_fields = BTreeMap::new();
+                let mut raw_fields = BTreeMap::new();
+                let mut row_has_conv_err = false;
+                let mut first_conv_err_msg: Option<String> = None;
+                for spec in &compiled.contract.fields {
+                    let typed = record.fields.get(&spec.canonical_name);
+                    if let Some(value) = typed {
+                        raw_fields.insert(spec.canonical_name.clone(), typed_display(value));
+                    }
+                    match canonicalize_typed_value(typed, spec) {
+                        Ok(cv) => {
+                            canonical_fields.insert(spec.canonical_name.clone(), cv);
+                        }
+                        Err(err) => {
+                            row_has_conv_err = true;
+                            if first_conv_err_msg.is_none() {
+                                first_conv_err_msg =
+                                    Some(format!("{}: {}", err.field, err.message));
+                            }
+                            canonical_fields.insert(
+                                spec.canonical_name.clone(),
+                                CanonicalValue::Text(err.raw_value),
+                            );
+                        }
+                    }
+                }
+                if row_has_conv_err {
+                    conversion_error_rows += 1;
+                }
+                let (key_token, key_valid, key_error) = if row_has_conv_err
+                    && compiled.contract.business_keys.iter().any(|k| {
+                        first_conv_err_msg
+                            .as_deref()
+                            .is_some_and(|m| m.starts_with(k))
+                    }) {
+                    invalid_key_rows += 1;
+                    (None, false, first_conv_err_msg)
+                } else {
+                    match CompositeKey::build(&compiled.contract.business_keys, &canonical_fields) {
+                        Ok(ck) => {
+                            valid_key_rows += 1;
+                            *key_counts.entry(ck.token.clone()).or_insert(0) += 1;
+                            (Some(ck.token), true, None)
+                        }
+                        Err(err) => {
+                            invalid_key_rows += 1;
+                            (None, false, Some(err.message))
+                        }
+                    }
+                };
+                let source_ref = record.source_refs.first().cloned().unwrap_or(SourceRef {
+                    sheet: None,
+                    logical_row: record.ordinal,
+                    physical_start_row: record.ordinal,
+                    physical_end_row: record.ordinal,
+                    origin_row: None,
+                });
+                insert_rec.execute(params![
+                    snapshot_id,
+                    row_count as i64,
+                    key_token,
+                    if key_valid { 1 } else { 0 },
+                    key_error,
+                    serde_json::to_string(&canonical_fields)?,
+                    serde_json::to_string(&raw_fields)?,
+                    serde_json::to_string(&source_ref)?,
+                ])?;
+                if !compiled.contract.assertions.is_empty() {
+                    assertion_batch.push(CanonicalRecord {
+                        ordinal: row_count,
+                        fields: canonical_fields,
+                    });
+                    if assertion_batch.len() >= INGEST_BATCH_SIZE {
+                        blocking_assertion_failures += flush_row_assertions(
+                            side.as_str(),
+                            &snapshot_id,
+                            &assertion_batch,
+                            compiled,
+                            &mut insert_fail,
+                        )?;
+                        assertion_batch.clear();
+                    }
+                }
+            }
+            if !assertion_batch.is_empty() {
+                blocking_assertion_failures += flush_row_assertions(
+                    side.as_str(),
+                    &snapshot_id,
+                    &assertion_batch,
+                    compiled,
+                    &mut insert_fail,
+                )?;
+            }
+        }
+        if row_count != accepted.manifest.row_count {
+            return Err(SnapshotIngestError::InvalidInput(format!(
+                "清单声明 {} 条但只收到 {} 条",
+                accepted.manifest.row_count, row_count
+            )));
+        }
+        let mut duplicate_group_count = 0u64;
+        let mut duplicate_row_count = 0u64;
+        for &count in key_counts.values() {
+            if count > 1 {
+                duplicate_group_count += 1;
+                duplicate_row_count += count;
+            }
+        }
+        tx.execute(
+            "UPDATE snapshots SET
+                row_count = ?2,
+                valid_key_rows = ?3,
+                invalid_key_rows = ?4,
+                duplicate_group_count = ?5,
+                duplicate_row_count = ?6,
+                conversion_error_rows = ?7,
+                blocking_assertion_failures = ?8,
+                state = 'staged_ready'
+             WHERE snapshot_id = ?1",
+            params![
+                snapshot_id,
+                row_count as i64,
+                valid_key_rows as i64,
+                invalid_key_rows as i64,
+                duplicate_group_count as i64,
+                duplicate_row_count as i64,
+                conversion_error_rows as i64,
+                blocking_assertion_failures as i64,
+            ],
+        )?;
+        tx.commit()?;
+        self.get_snapshot_summary(&snapshot_id)?.ok_or_else(|| {
+            SnapshotIngestError::ExecutionFailed("提交后读取快照摘要失败".to_string())
+        })
+    }
+
     /// 查询快照中实际写入的记录行数。
     pub fn count_records(&self, snapshot_id: &str) -> Result<u64, SnapshotIngestError> {
         let count: i64 = self.conn.query_row(
@@ -649,6 +869,20 @@ impl SnapshotStore {
             |r| r.get(0),
         )?;
         Ok(count as u64)
+    }
+}
+
+fn typed_display(value: &datarepro_core::contract::TypedValue) -> String {
+    use datarepro_core::contract::TypedValue;
+    match value {
+        TypedValue::Text(s)
+        | TypedValue::Decimal(s)
+        | TypedValue::Date(s)
+        | TypedValue::DateTime(s) => s.clone(),
+        TypedValue::Integer(i) => i.to_string(),
+        TypedValue::Boolean(b) => b.to_string(),
+        TypedValue::Null => "<null>".into(),
+        TypedValue::Missing => "<missing>".into(),
     }
 }
 

@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d3-06-commit-manifest` 继续 [D3-06](docs/tasks/records/D3-06.md)。清单验收反例已通过，下一步把已验收记录写入快照并复用 D2 发布。
+**下一步**　在 `feat/d3-06-commit-manifest` 继续 [D3-06](docs/tasks/records/D3-06.md)。合成清单与发布已通过，下一步用样例适配器 A 做真实提交验收，再全量回归。
 
 ## 换模型先核对
 

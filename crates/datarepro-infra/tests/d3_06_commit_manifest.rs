@@ -4,12 +4,17 @@ use datarepro_core::contract::{
     CommitStatus, CompletionManifest, FieldSchema, FieldType, InvocationStatus, NegotiatedVersion,
     ProtocolVersion, RecordLine, SnapshotSourceKind, TypedValue,
 };
+use datarepro_core::project::{ProjectMode, RetentionPolicy};
+use datarepro_core::rules::{compile_contract, CompareContract, FieldRuleSpec, TextNormalization};
 use datarepro_infra::{
     adapter_process::{ProcessResult, StreamLog},
     adapter_registry::{AdapterFormat, AdapterRef, AdapterRegistry, AdapterSpec},
-    commit_accept::{accept_invocation_commit, CommitAcceptError},
+    artifact_publish::{list_indexed_artifacts, run_snapshot_db_path},
+    commit_accept::{accept_invocation_commit, publish_accepted_commit, CommitAcceptError},
     hash::sha256_file_prefixed,
     invocation::{FrozenInputs, InvocationWorkspace},
+    project_store::ProjectStore,
+    snapshot_store::{SnapshotSide, SnapshotState, SnapshotStore},
 };
 use std::{
     collections::BTreeMap,
@@ -241,6 +246,116 @@ fn driver() {
         "exit0_no_manifest",
         "缺少完成清单",
         |_| {},
+    );
+
+    let compiled = compile_contract(&CompareContract {
+        protocol: 1,
+        input_mapping: BTreeMap::from([("sku".into(), "sku".into()), ("qty".into(), "qty".into())]),
+        left_mapping: BTreeMap::from([("sku".into(), "sku".into()), ("qty".into(), "qty".into())]),
+        right_mapping: BTreeMap::from([("sku".into(), "sku".into()), ("qty".into(), "qty".into())]),
+        fields: vec![
+            FieldRuleSpec {
+                canonical_name: "sku".into(),
+                field_type: FieldType::Text,
+                text_norm: TextNormalization::default(),
+                decimal: None,
+                date_format: None,
+                null_markers: vec![],
+            },
+            FieldRuleSpec {
+                canonical_name: "qty".into(),
+                field_type: FieldType::Integer,
+                text_norm: TextNormalization::default(),
+                decimal: None,
+                date_format: None,
+                null_markers: vec![],
+            },
+        ],
+        business_keys: vec!["sku".into()],
+        ignored_fields: vec![],
+        allowed_changes: vec![],
+        assertions: vec![],
+        protected_target_fields: vec![],
+    })
+    .unwrap();
+    let proj = root.join("proj");
+    let (project, _) = ProjectStore::create(
+        &proj,
+        "提交发布",
+        ProjectMode::DualImport,
+        RetentionPolicy::WorkSession,
+    )
+    .unwrap();
+    let accepted =
+        accept_invocation_commit(&ok, &success(&ok.request().invocation_id), &pin).unwrap();
+    let run_id = "run-d3-06";
+    let db = run_snapshot_db_path(&proj, run_id);
+    let mut store = SnapshotStore::open(&db).unwrap();
+    assert!(store.list_snapshots().unwrap().is_empty());
+    let interrupted = store
+        .ingest_accepted_commit(SnapshotSide::Left, &accepted, &compiled, Some(1))
+        .unwrap_err();
+    assert!(interrupted.to_string().contains("注入写入中断"));
+    drop(store);
+    let store = SnapshotStore::open(&db).unwrap();
+    assert!(store.list_snapshots().unwrap().is_empty());
+    println!("interrupt {} snapshots=0", ok.request().invocation_id);
+    drop(store);
+
+    let mut store = SnapshotStore::open(&db).unwrap();
+    let published = publish_accepted_commit(
+        &project,
+        &mut store,
+        run_id,
+        SnapshotSide::Left,
+        &accepted,
+        &compiled,
+    )
+    .unwrap();
+    assert_eq!(published.row_count, 2);
+    assert_eq!(published.source_kind, SnapshotSourceKind::CommittedImport);
+    assert_eq!(published.commit_status, CommitStatus::Committed);
+    drop(store);
+    let store = SnapshotStore::open(&db).unwrap();
+    let summary = store
+        .get_snapshot_summary(&published.snapshot_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(summary.state, SnapshotState::Published);
+    assert_eq!(store.count_records(&published.snapshot_id).unwrap(), 2);
+    assert_eq!(list_indexed_artifacts(&project, run_id).unwrap().len(), 1);
+    println!(
+        "published {} snapshot={} rows=2 indexed=1",
+        ok.request().invocation_id,
+        published.snapshot_id
+    );
+
+    let empty_accepted =
+        accept_invocation_commit(&empty, &success(&empty.request().invocation_id), &pin).unwrap();
+    let empty_run = "run-d3-06-empty";
+    let mut empty_store = SnapshotStore::open(run_snapshot_db_path(&proj, empty_run)).unwrap();
+    let empty_published = publish_accepted_commit(
+        &project,
+        &mut empty_store,
+        empty_run,
+        SnapshotSide::Left,
+        &empty_accepted,
+        &compiled,
+    )
+    .unwrap();
+    assert_eq!(empty_published.row_count, 0);
+    drop(empty_store);
+    let empty_store = SnapshotStore::open(run_snapshot_db_path(&proj, empty_run)).unwrap();
+    assert_eq!(
+        empty_store
+            .count_records(&empty_published.snapshot_id)
+            .unwrap(),
+        0
+    );
+    println!(
+        "published_zero {} snapshot={} rows=0",
+        empty.request().invocation_id,
+        empty_published.snapshot_id
     );
 }
 
