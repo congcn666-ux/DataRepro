@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D5-09](docs/tasks/records/D5-09.md) 在 test/d5-09-acceptance，27 项技术复验通过。核对 PR 检查再合并，随后 D6-01。M2 待 E13。
+**下一步**　[D6-01](docs/tasks/records/D6-01.md) 在 feat/d6-01-desktop，先固定 desktop 前端、测试和锁文件，再接入 Tauri 2 与 Windows 驱动。
 
 ## 换模型先核对
 
