@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d4-05-baseline-check` 继续 [D4-05](docs/tasks/records/D4-05.md)。核心基线判定已通过，下一步接入真实原件、整表重建和仅表头运行。
+**下一步**　在 `feat/d4-05-baseline-check` 继续 [D4-05](docs/tasks/records/D4-05.md)。S1 基线已允许搜索，下一步覆盖仅表头命中、整表丢失目标和漂移停止。
 
 ## 换模型先核对
 
