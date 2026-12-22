@@ -183,4 +183,23 @@ fn e02_reordered_snapshots_without_adapter() {
         history[0].missing_artifacts
     );
     assert!(!history[0].can_replay);
+    let id = m["run_id"].as_str().unwrap();
+    w.run(
+        &[
+            "report",
+            "--project",
+            "project",
+            "--run-id",
+            id,
+            "--out-dir",
+            "project/exports",
+            "--name",
+            "internal",
+        ],
+        0,
+    );
+    let internal = w.0.join("project/exports/internal.json");
+    fs::remove_file(&internal).unwrap();
+    let after = query_run_history(&store, &HistoryQueryFilter::default()).unwrap();
+    assert_eq!(after[0].missing_artifacts, ["exports/internal.json"]);
 }

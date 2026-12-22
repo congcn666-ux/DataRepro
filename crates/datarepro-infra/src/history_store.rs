@@ -164,7 +164,9 @@ pub fn query_run_history(
     let mut art_stmt = if has_table(project, "artifacts")? {
         Some(project.connection().prepare(
             "SELECT artifact_id, artifact_type, relative_path, size_bytes
-             FROM artifacts WHERE run_id = ?1 ORDER BY created_at ASC",
+             FROM artifacts WHERE run_id = ?1
+               AND artifact_type NOT IN ('external_report_json', 'external_report_html')
+             ORDER BY created_at ASC",
         )?)
     } else {
         None
