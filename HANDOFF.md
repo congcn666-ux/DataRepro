@@ -1,6 +1,7 @@
 # DataRepro · 接手现场
 
-**下一步**　在 feat/d2-10-history-cleanup 继续 [D2-10](docs/tasks/records/D2-10.md)。已恢复历史查询与清理初稿，定向测试 1 条通过。下一步检查临时文件与案例保护边界，补时间测试并跑完整回归。
+**下一步**　在 `feat/d2-10-history-cleanup` 继续 [D2-10](docs/tasks/records/D2-10.md)。时间和版本边界已修正，待检查临时文件与案例保护，再做全量验证。
+
 ## 换模型先核对
 
 1. 看 `git status -sb`、`git worktree list`、`git branch -avv` 和 `git log -5 --oneline --decorate`，再查暂存、未暂存与未跟踪文件。联网时先核对 origin 并更新远端引用。

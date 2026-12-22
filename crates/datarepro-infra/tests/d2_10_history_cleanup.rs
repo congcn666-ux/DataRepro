@@ -113,9 +113,48 @@ fn f15_t03_history_filtering_missing_artifact_marking_and_cleanup_protection() {
 
     let (store, _) = ProjectStore::open(&proj_dir).unwrap();
 
+    for (id, timestamp) in [
+        (&run_ok.manifest.run_id, "2026-12-22T08:00:00+08:00"),
+        (&run_diff.manifest.run_id, "2026-12-22T00:00:00.000001Z"),
+    ] {
+        store
+            .connection()
+            .execute(
+                "UPDATE runs SET created_at=?1 WHERE run_id=?2",
+                [timestamp, id],
+            )
+            .unwrap();
+    }
+    let at_midnight = HistoryQueryFilter {
+        created_after: Some("2026-12-22T00:00:00Z".into()),
+        created_before: Some("2026-12-22T00:00:00Z".into()),
+        ..Default::default()
+    };
+    let exact = query_run_history(&store, &at_midnight).unwrap();
+    assert_eq!(exact.len(), 1);
+    assert_eq!(exact[0].run_id, run_ok.manifest.run_id);
+    assert!(query_run_history(
+        &store,
+        &HistoryQueryFilter {
+            created_after: Some("invalid".into()),
+            ..Default::default()
+        }
+    )
+    .is_err());
+    assert!(query_run_history(
+        &store,
+        &HistoryQueryFilter {
+            version_label: Some("%".into()),
+            ..Default::default()
+        }
+    )
+    .unwrap()
+    .is_empty());
+
     // 1. 按版本标签与结论筛选
     let all = query_run_history(&store, &HistoryQueryFilter::default()).unwrap();
     assert_eq!(all.len(), 2);
+    assert_eq!(all[0].run_id, run_diff.manifest.run_id);
 
     let only_diff = query_run_history(
         &store,

@@ -105,6 +105,8 @@ pub struct CleanupExecutionResult {
 /// 历史与清理错误。
 #[derive(Debug, Error)]
 pub enum HistoryError {
+    #[error("历史时间不是有效的 RFC3339 时间: {0}")]
+    InvalidTime(#[from] chrono::ParseError),
     #[error("清理被拒绝：运行 `{run_id}` 关联了回归案例（{case_ids:?}）的唯一副本，不可直接移除")]
     ProtectedByCaseReference {
         run_id: String,
@@ -168,20 +170,14 @@ pub fn query_run_history(
     if !filter.include_archived {
         clauses.push("archived = 0".to_string());
     }
-    if let Some(ref after) = filter.created_after {
-        values.push(Value::Text(after.clone()));
-        clauses.push(format!("created_at >= ?{}", values.len()));
-    }
-    if let Some(ref before) = filter.created_before {
-        values.push(Value::Text(before.clone()));
-        clauses.push(format!("created_at <= ?{}", values.len()));
-    }
+    let parse = chrono::DateTime::parse_from_rfc3339;
+    let after = filter.created_after.as_deref().map(parse).transpose()?;
+    let before = filter.created_before.as_deref().map(parse).transpose()?;
     if let Some(ref ver) = filter.version_label {
-        let pat = format!("%{ver}%");
-        values.push(Value::Text(pat));
+        values.push(Value::Text(ver.clone()));
         let idx = values.len();
         clauses.push(format!(
-            "(baseline_label LIKE ?{idx} OR candidate_label LIKE ?{idx})"
+            "(instr(baseline_label, ?{idx}) OR instr(candidate_label, ?{idx}))"
         ));
     }
     if let Some(outcome) = filter.outcome {
@@ -201,7 +197,7 @@ pub fn query_run_history(
                 status, outcome, archived, created_at, COALESCE(input_refs_json, '[]')
          FROM runs
          WHERE {where_sql}
-         ORDER BY created_at DESC, run_id DESC"
+         ORDER BY run_id DESC"
     );
 
     let mut stmt = project.connection().prepare(&sql)?;
@@ -224,6 +220,10 @@ pub fn query_run_history(
     let mut out = Vec::new();
     for item in rows {
         let r = item?;
+        let created = parse(&r.9)?;
+        if after.is_some_and(|v| created < v) || before.is_some_and(|v| created > v) {
+            continue;
+        }
         let run_id = r.0;
         let mode = r.1;
         let input_ids: Vec<String> = serde_json::from_str(&r.10).unwrap_or_default();
@@ -324,29 +324,33 @@ pub fn query_run_history(
             (true, None)
         };
 
-        out.push(RunHistoryEntry {
-            run_id,
-            mode,
-            profile_id: r.2,
-            profile_revision: r.3,
-            baseline_label: r.4,
-            candidate_label: r.5,
-            status: r.6,
-            outcome: r.7,
-            archived: r.8,
-            created_at: r.9,
-            disk_usage_bytes,
-            artifacts,
-            missing_artifacts,
-            missing_inputs,
-            referenced_case_ids,
-            can_replay,
-            replay_unavailable_reason,
-            total_diff_items,
-        });
+        out.push((
+            created,
+            RunHistoryEntry {
+                run_id,
+                mode,
+                profile_id: r.2,
+                profile_revision: r.3,
+                baseline_label: r.4,
+                candidate_label: r.5,
+                status: r.6,
+                outcome: r.7,
+                archived: r.8,
+                created_at: r.9,
+                disk_usage_bytes,
+                artifacts,
+                missing_artifacts,
+                missing_inputs,
+                referenced_case_ids,
+                can_replay,
+                replay_unavailable_reason,
+                total_diff_items,
+            },
+        ));
     }
 
-    Ok(out)
+    out.sort_by_key(|(created, _)| std::cmp::Reverse(*created));
+    Ok(out.into_iter().map(|(_, entry)| entry).collect())
 }
 
 /// 预览清理操作的影响范围、释放空间与案例引用保护状态（纯只读，不改动任何文件）。
@@ -492,10 +496,13 @@ pub fn execute_cleanup(
     }
 }
 
-fn list_referenced_cases(project: &ProjectStore, run_id: &str) -> Result<Vec<String>, HistoryError> {
-    let mut stmt = project
-        .connection()
-        .prepare("SELECT DISTINCT case_id FROM case_artifact_refs WHERE run_id = ?1 ORDER BY case_id ASC")?;
+fn list_referenced_cases(
+    project: &ProjectStore,
+    run_id: &str,
+) -> Result<Vec<String>, HistoryError> {
+    let mut stmt = project.connection().prepare(
+        "SELECT DISTINCT case_id FROM case_artifact_refs WHERE run_id = ?1 ORDER BY case_id ASC",
+    )?;
     let rows = stmt.query_map(params![run_id], |r| r.get::<_, String>(0))?;
     let mut out = Vec::new();
     for item in rows {
