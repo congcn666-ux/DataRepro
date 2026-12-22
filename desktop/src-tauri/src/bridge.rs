@@ -1,6 +1,8 @@
 use crate::inspect::Selection;
 use crate::progress::Journal;
+use crate::project::{Dirs, Session};
 use datarepro_app::CommandEnvelope;
+use datarepro_core::project::ProjectMode;
 use datarepro_core::{
     contract::{EnvelopeRequest, ErrorCategory, RunEventKind},
     ExitCode,
@@ -30,21 +32,53 @@ struct RunRef {
     run_id: String,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreateProject {
+    dir_id: String,
+    name: String,
+    mode: ProjectMode,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OpenProject {
+    dir_id: String,
+    #[serde(default)]
+    readonly: bool,
+}
+
 pub struct Bridge {
     pub db: Journal,
     listeners: HashMap<String, (String, Channel<Value>)>,
     selection: Selection,
     jobs: HashMap<String, Arc<AtomicBool>>,
+    dirs: Dirs,
+    session: Session,
+    trial_root: std::path::PathBuf,
 }
 
 impl Bridge {
+    #[cfg(test)]
     pub fn new(db: Journal) -> Self {
+        Self::with_trial_root(
+            db,
+            std::env::temp_dir().join(format!("datarepro-trial-{}", uuid::Uuid::new_v4())),
+        )
+    }
+    pub fn with_trial_root(db: Journal, trial_root: std::path::PathBuf) -> Self {
         Self {
             db,
             listeners: HashMap::new(),
             selection: Selection::default(),
             jobs: HashMap::new(),
+            dirs: Dirs::default(),
+            session: Session::default(),
+            trial_root,
         }
+    }
+    pub fn register_dir(&mut self, path: std::path::PathBuf) -> Result<String, String> {
+        self.dirs.register(path)
     }
     pub fn register(&mut self, path: std::path::PathBuf) -> Result<String, String> {
         self.selection.register(path)
@@ -132,6 +166,57 @@ impl Bridge {
                 page.command = "cancel".into();
                 page.summary = "已处理取消请求".into();
                 Ok(page)
+            }
+            "start_trial" => {
+                if req.params.as_object().is_none_or(|p| !p.is_empty()) {
+                    return Err("试用入口不接受路径参数".into());
+                }
+                let meta = self.session.start_trial(&self.trial_root)?;
+                let mut response = CommandEnvelope::ok("start_trial", "已启动试用示例", &meta);
+                response.request_id.clone_from(&req.request_id);
+                Ok(response)
+            }
+            "create_project" => {
+                let params: CreateProject =
+                    serde_json::from_value(req.params.clone()).map_err(|_| "无效项目参数")?;
+                let root = self.dirs.resolve(&params.dir_id)?;
+                let meta = self.session.create(&root, &params.name, params.mode)?;
+                let mut response = CommandEnvelope::ok("create_project", "已创建项目", &meta);
+                response.request_id.clone_from(&req.request_id);
+                Ok(response)
+            }
+            "open_project" => {
+                let params: OpenProject =
+                    serde_json::from_value(req.params.clone()).map_err(|_| "无效项目参数")?;
+                let root = self.dirs.resolve(&params.dir_id)?;
+                let meta = self.session.open(&root, params.readonly)?;
+                let mut response = CommandEnvelope::ok("open_project", "已打开项目", &meta);
+                response.request_id.clone_from(&req.request_id);
+                Ok(response)
+            }
+            "project_status" => {
+                if req.params.as_object().is_none_or(|p| !p.is_empty()) {
+                    return Err("项目状态不接受额外参数".into());
+                }
+                let data = self
+                    .session
+                    .snapshot()?
+                    .unwrap_or_else(|| json!({"opened": false}));
+                let mut response = CommandEnvelope::ok("project_status", "已读取项目状态", &data);
+                response.request_id.clone_from(&req.request_id);
+                Ok(response)
+            }
+            "archive_run" => {
+                let run: RunRef =
+                    serde_json::from_value(req.params.clone()).map_err(|_| "缺少运行标识")?;
+                self.session.archive_run(&run.run_id)?;
+                let mut response = CommandEnvelope::ok(
+                    "archive_run",
+                    "已归档运行",
+                    &json!({"run_id": run.run_id}),
+                );
+                response.request_id.clone_from(&req.request_id);
+                Ok(response)
             }
             "inspect_result" => {
                 let run: RunRef =
@@ -242,6 +327,37 @@ impl Bridge {
     }
 }
 
+fn pick_project_dir(
+    shared: &Arc<Mutex<Bridge>>,
+    req: &EnvelopeRequest,
+) -> Result<CommandEnvelope, String> {
+    if req.protocol.0.major != 1 || req.request_id.trim().is_empty() || req.request_id.len() > 128 {
+        return Err("无效版本或请求标识".into());
+    }
+    if req.params.as_object().is_none_or(|p| !p.is_empty()) {
+        return Err("选择目录不接受路径参数".into());
+    }
+    let path = rfd::FileDialog::new()
+        .pick_folder()
+        .ok_or_else(|| "未选择目录".to_string())?;
+    let dir_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or("无法读取所选目录名")?
+        .to_string();
+    let dir_id = shared
+        .lock()
+        .map_err(|_| "进度存储不可用")?
+        .register_dir(path)?;
+    let mut response = CommandEnvelope::ok(
+        "pick_project_dir",
+        "已登记所选目录",
+        &json!({"dir_id": dir_id, "dir_name": dir_name}),
+    );
+    response.request_id.clone_from(&req.request_id);
+    Ok(response)
+}
+
 fn pick_input(
     shared: &Arc<Mutex<Bridge>>,
     req: &EnvelopeRequest,
@@ -282,6 +398,8 @@ pub fn dispatch(
         Bridge::start_inspect(&shared, &req, channel)
     } else if req.operation == "pick_input" {
         pick_input(&shared, &req)
+    } else if req.operation == "pick_project_dir" {
+        pick_project_dir(&shared, &req)
     } else {
         shared
             .lock()
@@ -690,5 +808,68 @@ mod tests {
         assert_eq!(again["last_seq"], 1);
         drop(shared);
         std::fs::remove_file(db_path).unwrap();
+    }
+
+    #[test]
+    fn trial_and_readonly_project_commands_reject_paths_and_writes() {
+        let mut bridge = Bridge::new(Journal::open(std::path::Path::new(":memory:")).unwrap());
+        let req = |op: &str, params: Value| {
+            serde_json::from_value::<EnvelopeRequest>(json!({
+                "operation": op, "protocol": 1, "request_id": "prj", "params": params
+            }))
+            .unwrap()
+        };
+        assert!(bridge
+            .execute(&req("start_trial", json!({"path": "C:/tmp"})), None)
+            .is_err());
+        let trial = bridge
+            .execute(&req("start_trial", json!({})), None)
+            .unwrap()
+            .data
+            .unwrap();
+        assert_eq!(trial["name"], "试用示例");
+        let status = bridge
+            .execute(&req("project_status", json!({})), None)
+            .unwrap()
+            .data
+            .unwrap();
+        assert_eq!(status["trial"], true);
+        let dir = std::env::temp_dir().join(format!("datarepro-open-{}", uuid::Uuid::new_v4()));
+        let id = bridge
+            .register_dir({
+                std::fs::create_dir_all(&dir).unwrap();
+                dir.clone()
+            })
+            .unwrap();
+        assert!(bridge
+            .execute(
+                &req(
+                    "create_project",
+                    json!({"path": dir, "name": "x", "mode": "snapshot_only"})
+                ),
+                None
+            )
+            .is_err());
+        bridge
+            .execute(
+                &req(
+                    "create_project",
+                    json!({"dir_id": id, "name": "对照", "mode": "snapshot_only"}),
+                ),
+                None,
+            )
+            .unwrap();
+        let id = bridge.register_dir(dir.clone()).unwrap();
+        bridge
+            .execute(
+                &req("open_project", json!({"dir_id": id, "readonly": true})),
+                None,
+            )
+            .unwrap();
+        let err = bridge
+            .execute(&req("archive_run", json!({"run_id": "run_missing"})), None)
+            .unwrap_err();
+        assert!(err.contains("只读"));
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
