@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d2-12-offline-acceptance` 继续 [D2-12](docs/tasks/records/D2-12.md)。3 条定向测试通过，待跑全量回归并核对验收清单。
+**下一步**　[D2-12](docs/tasks/records/D2-12.md) 在 `feat/d2-12-offline-acceptance` 验收通过（79 条测试、格式和严格 Clippy），核对合入后从同步的 main 开始 [D3-01](docs/tasks/D3.md#d3-01)。
 
 ## 换模型先核对
 
