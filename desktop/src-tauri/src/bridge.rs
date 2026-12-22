@@ -150,4 +150,31 @@ mod tests {
         assert!(b.listeners.is_empty());
         assert!(b.execute(&req("exec", "bad"), None).is_err());
     }
+
+    #[test]
+    fn dropped_channel_preserves_incomplete_and_failed_status() {
+        let mut b = Bridge::new(Journal::open(std::path::Path::new(":memory:")).unwrap());
+        let request = |op: &str| {
+            serde_json::from_value::<EnvelopeRequest>(json!({
+                "operation":op, "protocol":1, "request_id":"watch",
+                "params":{"run_id":"interrupted","after":1,"limit":10}
+            }))
+            .unwrap()
+        };
+        b.emit("interrupted", RunEventKind::Started, "start", None)
+            .unwrap();
+        let broken =
+            Channel::new(|_| Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe).into()));
+        b.execute(&request("subscribe"), Some(broken)).unwrap();
+        b.emit("interrupted", RunEventKind::PreflightDone, "checked", None)
+            .unwrap();
+        assert!(b.listeners.is_empty());
+        let page = b.execute(&request("status"), None).unwrap().data.unwrap();
+        assert_eq!(page["terminal"], false);
+        assert_eq!(page["events"][0]["seq"], 2);
+        b.emit("interrupted", RunEventKind::Terminal, "failed", Some(3))
+            .unwrap();
+        let page = b.execute(&request("status"), None).unwrap().data.unwrap();
+        assert_eq!(page["events"][1]["payload"]["exit_code"], 3);
+    }
 }
