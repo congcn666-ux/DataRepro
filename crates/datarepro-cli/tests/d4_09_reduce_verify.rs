@@ -290,20 +290,23 @@ fn s1_reduces_to_rows_44_and_799_and_replays_stably() {
         .map(|row| row.origin_logical_row)
         .collect();
     assert_eq!(origin_rows, vec![44, 799]);
-    assert_eq!(report.recheck.best_rows, vec![44, 799]);
-    assert_eq!(report.recheck.minimality, MinimalityKind::Confirmed);
-    assert!(report
-        .recheck
+    let recheck = report.recheck.as_ref().unwrap();
+    let replay_first = report.replay_first.as_ref().unwrap();
+    let replay_second = report.replay_second.as_ref().unwrap();
+    let stability = report.stability.as_ref().unwrap();
+    assert_eq!(recheck.best_rows, vec![44, 799]);
+    assert_eq!(recheck.minimality, MinimalityKind::Confirmed);
+    assert!(recheck
         .trials
         .iter()
         .rev()
         .take(2)
         .all(|trial| trial.verdict == CandidateVerdictKind::Miss));
-    assert_ne!(report.replay_first.run_id, report.replay_second.run_id);
-    assert_eq!(report.replay_first.verdict.kind, CandidateVerdictKind::Hit);
-    assert_eq!(report.replay_second.verdict.kind, CandidateVerdictKind::Hit);
-    assert_eq!(report.stability.kind, StabilityKind::Stable);
-    assert!(report.stability.stable_case_allowed);
+    assert_ne!(replay_first.run_id, replay_second.run_id);
+    assert_eq!(replay_first.verdict.kind, CandidateVerdictKind::Hit);
+    assert_eq!(replay_second.verdict.kind, CandidateVerdictKind::Hit);
+    assert_eq!(stability.kind, StabilityKind::Stable);
+    assert!(stability.stable_case_allowed);
     assert!(report.success);
     assert!(report.checkpoint.success);
     assert!(report.checkpoint.row_minimal);
@@ -317,10 +320,9 @@ fn s1_reduces_to_rows_44_and_799_and_replays_stably() {
         report.product_path.display(),
         report.product_digest,
         report.search_judgments,
-        report.replay_first.run_id,
-        report.replay_second.run_id,
-        report
-            .recheck
+        replay_first.run_id,
+        replay_second.run_id,
+        recheck
             .trials
             .iter()
             .map(|trial| (trial.removed_row, trial.verdict))

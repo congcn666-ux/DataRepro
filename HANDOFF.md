@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d4-11-reduce-cli` 继续 [D4-11](docs/tasks/records/D4-11.md)。D4-10 已合入 main `1e6ce29`。下一步开放按已完成运行冻结组合目标，并拒绝无重放入口的约简。
+**下一步**　在 `feat/d4-11-reduce-cli` 继续 [D4-11](docs/tasks/records/D4-11.md)。公开 target/reduce、预算退出码 4 与事件终态已通过 CLI 实测。下一步全量回归并验收。
 
 ## 换模型先核对
 

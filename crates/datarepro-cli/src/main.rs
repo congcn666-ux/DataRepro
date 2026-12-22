@@ -67,8 +67,10 @@ enum Commands {
     Compare(CompareCliArgs),
     /// 导出离线 HTML 与 JSON 报告（D2-09 开放）
     Report(ReportCliArgs),
+    /// 按已完成运行冻结组合差异目标（D4-11 开放）
+    Target(TargetCliArgs),
     /// 对选定差异目标执行自动行级约简（D4-11 开放）
-    Reduce(StubArgs),
+    Reduce(ReduceCliArgs),
     /// 固化并发布可复跑回归案例包（D5-03 开放）
     Case(StubArgs),
     /// 对修复版执行小样本与全量复测（D5-06 开放）
@@ -249,6 +251,59 @@ struct RunCliArgs {
 }
 
 #[derive(Debug, Args)]
+struct TargetCliArgs {
+    /// 项目目录路径
+    #[arg(long)]
+    project: PathBuf,
+    /// 已完成的双导入运行 ID
+    #[arg(long)]
+    run_id: String,
+    /// 组成合取目标的差异项 ID，可重复
+    #[arg(long = "diff-id")]
+    diff_ids: Vec<String>,
+}
+
+#[derive(Debug, Args)]
+struct ReduceCliArgs {
+    /// 项目目录路径
+    #[arg(long)]
+    project: PathBuf,
+    /// 已完成的双导入运行 ID
+    #[arg(long)]
+    run_id: String,
+    /// 可选：本次冻结的差异项 ID。省略时使用已冻结目标
+    #[arg(long = "diff-id")]
+    diff_ids: Vec<String>,
+    /// 原始输入文件
+    #[arg(long)]
+    input: PathBuf,
+    /// 共用种子文件
+    #[arg(long)]
+    seed: PathBuf,
+    /// 左侧已登记适配器引用 JSON
+    #[arg(long)]
+    left_adapter: PathBuf,
+    /// 右侧已登记适配器引用 JSON
+    #[arg(long)]
+    right_adapter: PathBuf,
+    /// 约简策略，当前仅支持 chunk
+    #[arg(long, default_value = "chunk")]
+    strategy: String,
+    /// 候选判定上限
+    #[arg(long, default_value_t = 200)]
+    max_candidates: u64,
+    /// 总预算毫秒
+    #[arg(long, default_value_t = 600_000)]
+    budget_ms: u64,
+    /// 单侧超时毫秒
+    #[arg(long, default_value_t = 30_000)]
+    timeout_ms: u64,
+    /// 约简工作目录
+    #[arg(long, default_value = "reduce-work")]
+    work_dir: PathBuf,
+}
+
+#[derive(Debug, Args)]
 struct StubArgs {
     /// 透传参数（当前尚未开放，仅用于准确拦截并返回未启用提示）
     #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
@@ -288,7 +343,10 @@ fn execute(args: &[OsString], stdout: &mut impl Write, stderr: &mut impl Write) 
         Some(Commands::Inspect(args)) => handle_inspect(args),
         Some(Commands::Compare(args)) => handle_compare(args),
         Some(Commands::Report(args)) => handle_report(args),
-        Some(Commands::Reduce(_)) => not_enabled("reduce", "D4-11"),
+        Some(Commands::Target(args)) => handle_target(args),
+        Some(Commands::Reduce(args)) => {
+            return handle_reduce(args, cli.json, cli.events, stdout, stderr);
+        }
         Some(Commands::Case(_)) => not_enabled("case", "D5-03"),
         Some(Commands::Verify(_)) => not_enabled("verify", "D5-06"),
         Some(Commands::Status(args)) => handle_status(args),
@@ -508,6 +566,152 @@ fn finish_compare(
             fail.summary,
             fail.detail,
             false,
+        ),
+    }
+}
+
+fn handle_target(args: TargetCliArgs) -> CommandEnvelope {
+    match datarepro_infra::reduce_public::select_run_target(
+        &args.project,
+        &args.run_id,
+        &args.diff_ids,
+    ) {
+        Ok(target) => CommandEnvelope::ok(
+            "target",
+            format!(
+                "已冻结组合目标，条件数={}，运行={}",
+                target.conditions.len(),
+                args.run_id
+            ),
+            &target,
+        ),
+        Err(err) => CommandEnvelope::err(
+            "target",
+            err.exit_code(),
+            datarepro_core::contract::ErrorCategory::InvalidInput,
+            err.to_string(),
+            None,
+            false,
+        ),
+    }
+}
+
+fn handle_reduce(
+    args: ReduceCliArgs,
+    json_mode: bool,
+    events_mode: bool,
+    stdout: &mut impl Write,
+    stderr: &mut impl Write,
+) -> ExitCode {
+    let left_adapter = match load_adapter_ref(&args.left_adapter) {
+        Ok(v) => v,
+        Err(fail) => {
+            return emit_envelope(
+                &CommandEnvelope::err(
+                    "reduce",
+                    fail.exit_code,
+                    fail.category,
+                    fail.summary,
+                    fail.detail,
+                    false,
+                ),
+                json_mode,
+                events_mode,
+                stdout,
+                stderr,
+            );
+        }
+    };
+    let right_adapter = match load_adapter_ref(&args.right_adapter) {
+        Ok(v) => v,
+        Err(fail) => {
+            return emit_envelope(
+                &CommandEnvelope::err(
+                    "reduce",
+                    fail.exit_code,
+                    fail.category,
+                    fail.summary,
+                    fail.detail,
+                    false,
+                ),
+                json_mode,
+                events_mode,
+                stdout,
+                stderr,
+            );
+        }
+    };
+    let req = datarepro_infra::reduce_public::PublicReduceRequest {
+        project_dir: args.project,
+        parent_run_id: args.run_id,
+        diff_ids: args.diff_ids,
+        original_path: args.input,
+        seed_path: args.seed,
+        left_adapter,
+        right_adapter,
+        budget: datarepro_core::reduce_budget::ReduceBudget {
+            max_candidates: args.max_candidates,
+            total_budget_ms: args.budget_ms,
+            side_timeout_ms: args.timeout_ms,
+        },
+        strategy: args.strategy,
+        work_dir: args.work_dir,
+    };
+    match datarepro_infra::reduce_public::run_public_reduce(&req) {
+        Ok(report) => {
+            let envelope = CommandEnvelope::with_data_and_exit(
+                "reduce",
+                if report.success {
+                    ExitCode::Ok
+                } else {
+                    ExitCode::Incomplete
+                },
+                format!(
+                    "约简行数={} 核验={} 样本={}",
+                    report.row_count,
+                    report.verification_status,
+                    report.sample_path.display()
+                ),
+                &report,
+                None,
+            );
+            if events_mode {
+                for event in &report.events {
+                    match serde_json::to_string(event) {
+                        Ok(line) => {
+                            let _ = writeln!(stdout, "{line}");
+                        }
+                        Err(err) => {
+                            let _ = writeln!(stderr, "内部错误: 序列化事件失败: {err}");
+                            return ExitCode::ExecutionError;
+                        }
+                    }
+                }
+                if !envelope.ok {
+                    let _ = writeln!(stderr, "诊断: {}", envelope.summary);
+                }
+                envelope.exit_label
+            } else {
+                emit_envelope(&envelope, json_mode, false, stdout, stderr)
+            }
+        }
+        Err(err) => emit_envelope(
+            &CommandEnvelope::err(
+                "reduce",
+                err.exit_code(),
+                if err.exit_code() == ExitCode::InvalidInput {
+                    datarepro_core::contract::ErrorCategory::InvalidInput
+                } else {
+                    datarepro_core::contract::ErrorCategory::ExecutionFailed
+                },
+                err.to_string(),
+                None,
+                false,
+            ),
+            json_mode,
+            events_mode,
+            stdout,
+            stderr,
         ),
     }
 }
