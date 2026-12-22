@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d4-09-row-recheck` 继续 [D4-09](docs/tasks/records/D4-09.md)。核心逐行复检已通过，下一步接入 S1 磁盘独立重放。
+**下一步**　在 `feat/d4-09-row-recheck` 继续 [D4-09](docs/tasks/records/D4-09.md)。S1 逐行复检与两轮重放已通过，下一步验收并开 PR。
 
 ## 换模型先核对
 
