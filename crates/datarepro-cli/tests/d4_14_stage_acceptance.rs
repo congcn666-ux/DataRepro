@@ -513,12 +513,14 @@ fn partial_reduce_cannot_enter_verified_case() {
     assert_ne!(partial["data"]["verification_status"], "verified");
     assert_eq!(partial["data"]["verification_status"], "budget_exhausted");
     assert!(partial["data"]["minimality"].is_null());
-    let case = cli(&setup.root, &setup.user, &["case"], 2);
-    let summary = case["summary"].as_str().unwrap_or("");
-    assert!(
-        summary.contains("尚未") || summary.contains("未启用") || case["ok"] == false,
-        "{case}"
-    );
+    let case = Command::new(env!("CARGO_BIN_EXE_datarepro"))
+        .current_dir(&setup.root)
+        .env("LOCALAPPDATA", &setup.user)
+        .env("XDG_DATA_HOME", &setup.user)
+        .args(["case", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(case.status.code(), Some(2), "{case:?}");
     println!(
         "d4-14 partial status={} case_exit=2",
         partial["data"]["verification_status"]

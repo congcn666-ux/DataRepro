@@ -72,7 +72,7 @@ enum Commands {
     /// 对选定差异目标执行自动行级约简（D4-11 开放）
     Reduce(ReduceCliArgs),
     /// 固化并发布可复跑回归案例包（D5-03 开放）
-    Case(StubArgs),
+    Case(CaseCliArgs),
     /// 对修复版执行小样本与全量复测（D5-06 开放）
     Verify(StubArgs),
     /// 查询运行状态与历史摘要（D3-09 开放）
@@ -307,6 +307,34 @@ struct ReduceCliArgs {
 }
 
 #[derive(Debug, Args)]
+struct CaseCliArgs {
+    /// 项目目录路径
+    #[arg(long)]
+    project: PathBuf,
+    /// 待发布案例包目录
+    #[arg(long)]
+    pack: PathBuf,
+    /// 发布后的案例标识
+    #[arg(long = "case-id")]
+    case_id: String,
+    /// 左侧已登记适配器引用 JSON
+    #[arg(long)]
+    left_adapter: PathBuf,
+    /// 右侧已登记缺陷版适配器引用 JSON
+    #[arg(long)]
+    right_adapter: PathBuf,
+    /// 反证重读工作目录
+    #[arg(long, default_value = "case-publish-work")]
+    work_dir: PathBuf,
+    /// 发布目录。省略时写入项目 cases/<case-id>
+    #[arg(long)]
+    publish_dir: Option<PathBuf>,
+    /// 单侧超时毫秒
+    #[arg(long, default_value_t = 30_000)]
+    timeout_ms: u64,
+}
+
+#[derive(Debug, Args)]
 struct StubArgs {
     /// 透传参数（当前尚未开放，仅用于准确拦截并返回未启用提示）
     #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
@@ -350,7 +378,7 @@ fn execute(args: &[OsString], stdout: &mut impl Write, stderr: &mut impl Write) 
         Some(Commands::Reduce(args)) => {
             return handle_reduce(args, cli.json, cli.events, stdout, stderr);
         }
-        Some(Commands::Case(_)) => not_enabled("case", "D5-03"),
+        Some(Commands::Case(args)) => handle_case(args),
         Some(Commands::Verify(_)) => not_enabled("verify", "D5-06"),
         Some(Commands::Status(args)) => handle_status(args),
         Some(Commands::Cancel(args)) => handle_cancel(args),
@@ -568,6 +596,67 @@ fn finish_compare(
             fail.category,
             fail.summary,
             fail.detail,
+            false,
+        ),
+    }
+}
+
+fn handle_case(args: CaseCliArgs) -> CommandEnvelope {
+    let left_adapter = match load_adapter_ref(&args.left_adapter) {
+        Ok(v) => v,
+        Err(fail) => {
+            return CommandEnvelope::err(
+                "case",
+                fail.exit_code,
+                fail.category,
+                fail.summary,
+                fail.detail,
+                false,
+            )
+        }
+    };
+    let right_adapter = match load_adapter_ref(&args.right_adapter) {
+        Ok(v) => v,
+        Err(fail) => {
+            return CommandEnvelope::err(
+                "case",
+                fail.exit_code,
+                fail.category,
+                fail.summary,
+                fail.detail,
+                false,
+            )
+        }
+    };
+    let publish_dir = args
+        .publish_dir
+        .unwrap_or_else(|| args.project.join("cases").join(&args.case_id));
+    match datarepro_infra::case_publish::publish_case_pack(
+        &datarepro_infra::case_publish::PublishCaseRequest {
+            project_dir: args.project,
+            pack_dir: args.pack,
+            work_dir: args.work_dir,
+            publish_dir,
+            case_id: args.case_id,
+            left_adapter,
+            right_adapter,
+            timeout_ms: args.timeout_ms,
+        },
+    ) {
+        Ok(report) => CommandEnvelope::ok(
+            "case",
+            format!(
+                "已发布案例 {}，反证运行 {}",
+                report.case_id, report.reverse_run_id
+            ),
+            &report,
+        ),
+        Err(err) => CommandEnvelope::err(
+            "case",
+            ExitCode::InvalidInput,
+            ErrorCategory::InvalidInput,
+            err.to_string(),
+            None,
             false,
         ),
     }
