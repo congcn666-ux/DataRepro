@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D5-01](docs/tasks/records/D5-01.md) 在 `feat/d5-01-case-expectation`。核心冻结判定已通过。下一步从真实 S1 约简样本提取两条独立货号与数量，并覆盖未复验和冲突基准拒绝路径。
+**下一步**　[D5-01](docs/tasks/records/D5-01.md) 在 `feat/d5-01-case-expectation`。真实 S1 约简样本已提取两条独立货号与数量，未复验、数量冲突和规则失败只保留调查材料。下一步跑全量回归，通过后写验收记录并开 PR。
 
 ## 换模型先核对
 

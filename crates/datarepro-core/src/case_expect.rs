@@ -64,6 +64,20 @@ pub struct CaseExpectationDraft {
     pub reason: String,
 }
 
+/// S1 正式案例必须保留的两条独立货号与正确数量。
+pub fn s1_required_positives() -> Vec<PositiveExpectation> {
+    vec![
+        PositiveExpectation {
+            sku: "123".into(),
+            qty: 10,
+        },
+        PositiveExpectation {
+            sku: "00123".into(),
+            qty: 25,
+        },
+    ]
+}
+
 /// 冻结请求。
 #[derive(Debug, Clone)]
 pub struct CaseExpectationRequest {
@@ -73,7 +87,7 @@ pub struct CaseExpectationRequest {
     pub forbidden: FrozenTarget,
     pub confirmation: BaselineConfirmation,
     pub baseline_rule_failures: Vec<String>,
-    pub required_skus: Vec<String>,
+    pub required_positives: Vec<PositiveExpectation>,
 }
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
@@ -113,7 +127,7 @@ pub fn freeze_case_expectation(
     if !req.baseline_rule_failures.is_empty() {
         reasons.push("基准违反必需规则，不能自动当作答案".to_string());
     }
-    if let Some(conflict) = positive_conflict(&req.positives, &req.required_skus) {
+    if let Some(conflict) = positive_conflict(&req.positives, &req.required_positives) {
         reasons.push(conflict);
     }
 
@@ -140,16 +154,26 @@ pub fn freeze_case_expectation(
     })
 }
 
-fn positive_conflict(positives: &[PositiveExpectation], required: &[String]) -> Option<String> {
+fn positive_conflict(
+    positives: &[PositiveExpectation],
+    required: &[PositiveExpectation],
+) -> Option<String> {
     let mut seen = BTreeSet::new();
     for item in positives {
         if !seen.insert(item.sku.clone()) {
             return Some(format!("正向预期货号 `{}` 冲突重复", item.sku));
         }
     }
-    for sku in required {
-        if !positives.iter().any(|item| item.sku == *sku) {
-            return Some(format!("正向预期缺少独立货号 `{sku}`"));
+    for expected in required {
+        match positives.iter().find(|item| item.sku == expected.sku) {
+            None => return Some(format!("正向预期缺少独立货号 `{}`", expected.sku)),
+            Some(actual) if actual.qty != expected.qty => {
+                return Some(format!(
+                    "正向预期货号 `{}` 数量冲突，期望 {} 实际 {}",
+                    expected.sku, expected.qty, actual.qty
+                ));
+            }
+            Some(_) => {}
         }
     }
     None

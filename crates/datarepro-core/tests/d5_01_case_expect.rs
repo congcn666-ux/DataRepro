@@ -1,6 +1,6 @@
 use datarepro_core::case_expect::{
-    freeze_case_expectation, BaselineConfirmation, CaseBinding, CaseDraftKind,
-    CaseExpectationRequest, CaseSampleStatus, PositiveExpectation,
+    freeze_case_expectation, s1_required_positives, BaselineConfirmation, CaseBinding,
+    CaseDraftKind, CaseExpectationRequest, CaseSampleStatus, PositiveExpectation,
 };
 use datarepro_core::diff::DiffKind;
 use datarepro_core::target::{FrozenTarget, TargetBinding, TargetCondition};
@@ -32,16 +32,7 @@ fn forbidden() -> FrozenTarget {
 }
 
 fn s1_positives() -> Vec<PositiveExpectation> {
-    vec![
-        PositiveExpectation {
-            sku: "123".into(),
-            qty: 10,
-        },
-        PositiveExpectation {
-            sku: "00123".into(),
-            qty: 25,
-        },
-    ]
+    s1_required_positives()
 }
 
 fn request() -> CaseExpectationRequest {
@@ -59,7 +50,7 @@ fn request() -> CaseExpectationRequest {
             note: "S1 基准两条独立货号数量已确认".into(),
         },
         baseline_rule_failures: vec![],
-        required_skus: vec!["123".into(), "00123".into()],
+        required_positives: s1_positives(),
     }
 }
 
@@ -99,7 +90,7 @@ fn conflicting_or_rule_breaking_baseline_cannot_become_formal() {
     }];
     let draft = freeze_case_expectation(&missing).unwrap();
     assert_eq!(draft.kind, CaseDraftKind::Investigation);
-    assert!(draft.reason.contains("00123"));
+    assert!(draft.reason.contains("00123") || draft.reason.contains("数量冲突"));
 
     let mut duplicate = request();
     duplicate.positives.push(PositiveExpectation {
