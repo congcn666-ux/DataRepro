@@ -23,6 +23,7 @@ pub mod profiler_runner;
 pub mod project_lock;
 pub mod project_store;
 pub mod reduce_checkpoint;
+pub mod reduce_recover;
 pub mod reduce_verify;
 pub mod report_builder;
 pub mod report_export;
