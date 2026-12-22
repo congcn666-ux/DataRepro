@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D6-05](docs/tasks/records/D6-05.md) 远端检查已通过，合并 PR #39 后从 main 开始 [D6-06](docs/tasks/records/D6-06.md)。
+**下一步**　[D6-06](docs/tasks/records/D6-06.md) 在 feat/d6-06-rules。D6-05 已合入 main 6b041b6，先接草稿保存、冲突编译和修订冻结。
 
 ## 换模型先核对
 
