@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d4-05-baseline-check` 继续 [D4-05](docs/tasks/records/D4-05.md)。S1 基线已允许搜索，下一步覆盖仅表头命中、整表丢失目标和漂移停止。
+**下一步**　在 `feat/d4-05-baseline-check` 继续 [D4-05](docs/tasks/records/D4-05.md)。基线四条路径已通过，下一步全量回归并验收。
 
 ## 换模型先核对
 
