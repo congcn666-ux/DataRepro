@@ -101,9 +101,11 @@ fn run(
                     "empty" | "EMPTY" => Some(Variant::Empty),
                     "new-error" | "NEW-ERROR" => Some(Variant::NewError),
                     "wrong-qty" | "WRONG-QTY" => Some(Variant::WrongQty),
-                    other => return Err(format!(
+                    other => {
+                        return Err(format!(
                         "不支持的 variant `{other}`，仅支持 a、b、c、empty、new-error 或 wrong-qty"
-                    )),
+                    ))
+                    }
                 };
             }
             "--request" if request_path.is_none() => {
