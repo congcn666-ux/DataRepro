@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D6-05](docs/tasks/records/D6-05.md) 在 feat/d6-05-inspect-page。剖析页已在窗口验证，接着开 PR 并等待远端检查。
+**下一步**　[D6-05](docs/tasks/records/D6-05.md) 远端检查已通过，合并 PR #39 后从 main 开始 [D6-06](docs/tasks/records/D6-06.md)。
 
 ## 换模型先核对
 
