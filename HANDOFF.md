@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　D4-05 已在 `feat/d4-05-baseline-check` 验收，待 PR 合入 `main` 后开始 [D4-06](docs/tasks/D4.md#d4-06)。
+**下一步**　在 `feat/d4-06-chunk-search` 继续 [D4-06](docs/tasks/records/D4-06.md)。先实现从两块起的分块删行搜索，再用独立判定表核对收缩、细分和未知不更新。
 
 ## 换模型先核对
 
