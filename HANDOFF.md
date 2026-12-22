@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d2-12-offline-acceptance` 继续 [D2-12](docs/tasks/records/D2-12.md)。E02 定向通过，接下来验证 E04、空表、分页和坏快照。
+**下一步**　在 `feat/d2-12-offline-acceptance` 继续 [D2-12](docs/tasks/records/D2-12.md)。E02、E04 定向通过，待验空表、纯业务差异与坏快照。
 
 ## 换模型先核对
 

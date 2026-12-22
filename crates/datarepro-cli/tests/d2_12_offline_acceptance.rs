@@ -203,3 +203,76 @@ fn e02_reordered_snapshots_without_adapter() {
     let after = query_run_history(&store, &HistoryQueryFilter::default()).unwrap();
     assert_eq!(after[0].missing_artifacts, ["exports/internal.json"]);
 }
+
+fn simple_project(left: &str, right: &str) -> Offline {
+    let w = Offline::new();
+    let fields = json!({"sku":"sku","name":"name"});
+    let rules = json!({"protocol":1,"left_mapping":fields,"right_mapping":fields,
+        "business_keys":["sku"],"fields":[{"canonical_name":"sku","field_type":"text"},
+        {"canonical_name":"name","field_type":"text"}]});
+    fs::write(w.0.join("rules.json"), rules.to_string()).unwrap();
+    for (file, rows) in [("left.csv", left), ("right.csv", right)] {
+        fs::write(w.0.join(file), format!("sku,name\n{rows}")).unwrap();
+        w.run(&["inspect", "--input", file, "--full"], 0);
+    }
+    w
+}
+
+#[test]
+fn e04_duplicate_rows_stay_together_across_pages() {
+    let w = simple_project("00123,SECRET-一\n00123,SECRET-二\n", "00123,SECRET-三\n");
+    let m = w.compare(4);
+    assert_eq!(m["outcome"], "inconclusive");
+    let s: datarepro_core::diff::DiffSummary =
+        serde_json::from_value(m["summary"].clone()).unwrap();
+    s.verify_row_conservation().unwrap();
+    assert_eq!((s.left_total_rows, s.right_total_rows), (2, 1));
+    assert_eq!(
+        (
+            s.ambiguous_groups,
+            s.ambiguous_left_rows,
+            s.ambiguous_right_rows
+        ),
+        (1, 2, 1)
+    );
+    let page = w
+        .diffs(&m)
+        .query_diffs(
+            m["run_id"].as_str().unwrap(),
+            &DiffQueryFilter::default(),
+            None,
+            Some(1),
+        )
+        .unwrap();
+    assert_eq!(page.total_matched, 1);
+    assert_eq!(page.items[0].left_ordinals.len(), 2);
+    assert_eq!(page.items[0].right_ordinals.len(), 1);
+    assert!(!page.has_more);
+    let model = w.report(&m, "e04");
+    assert_eq!(model["preview_items"].as_array().unwrap().len(), 1);
+
+    // 另一个不带前导零的键必须单独比较，不能并入歧义组。
+    let mixed = simple_project(
+        "00123,SECRET-一\n00123,SECRET-二\n123,SECRET-old\n",
+        "00123,SECRET-三\n123,SECRET-new\n",
+    );
+    // docs/04 第五节：歧义导致整次不完整，保留已确定的修改。
+    let result = mixed.compare(4);
+    assert_eq!(result["outcome"], "inconclusive");
+    assert_eq!(result["summary"]["modified_keys"], 1);
+    assert_eq!(result["summary"]["ambiguous_groups"], 1);
+    let store = mixed.diffs(&result);
+    let id = result["run_id"].as_str().unwrap();
+    let filter = DiffQueryFilter::default();
+    let first = store.query_diffs(id, &filter, None, Some(1)).unwrap();
+    assert!(first.has_more && first.next_cursor.is_some());
+    let second = store
+        .query_diffs(id, &filter, first.next_cursor.as_deref(), Some(1))
+        .unwrap();
+    assert_eq!((first.total_matched, second.total_matched), (2, 2));
+    assert!(!second.has_more && second.next_cursor.is_none());
+    assert_ne!(first.items[0].diff_id, second.items[0].diff_id);
+    assert_ne!(first.items[0].key_token, second.items[0].key_token);
+    let model = mixed.report(&result, "mixed");
+    assert_eq!(model["truncation"]["shown_diff_items"], 2);
+}
