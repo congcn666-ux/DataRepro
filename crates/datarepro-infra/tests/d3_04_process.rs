@@ -71,20 +71,18 @@ fn driver() {
     fs::write(&seed, b"fixed").unwrap();
     fs::create_dir(root.join("work")).unwrap();
     let inputs = FrozenInputs::freeze(&csv, &seed).unwrap();
-    for scenario in ["quiet", "flood", "fail"] {
+    for scenario in ["quiet", "flood", "fail", "missing_workdir"] {
         let workspace = inputs
             .prepare(&root, scenario, Utc::now() + Duration::seconds(30))
             .unwrap();
+        if scenario == "missing_workdir" {
+            fs::remove_dir(&workspace.request().work_dir).unwrap();
+        }
         let result = run_adapter(&workspace, &pin, 42, &Default::default()).unwrap();
         let raw = fs::read_to_string(workspace.root().join("process.json")).unwrap();
         assert!(!raw.contains("SECRET-ROW") && !raw.contains("测试 空格"));
         assert!(raw.len() < 4096);
         assert_eq!(serde_json::from_str::<ProcessResult>(&raw).unwrap(), result);
-        assert_eq!(
-            result.invocation_id,
-            fs::read_to_string(workspace.root().join("output/proof")).unwrap()
-        );
-        assert!(result.pid.is_some());
         println!(
             "{scenario} {} exit={:?} ms={} bytes={}/{}",
             result.invocation_id,
@@ -93,23 +91,37 @@ fn driver() {
             result.stdout.bytes,
             result.stderr.bytes
         );
-        if scenario == "fail" {
-            assert_eq!(result.exit_code, Some(17));
+        if scenario == "missing_workdir" {
+            assert_eq!((result.pid, result.exit_code), (None, None));
             let diagnostic = result.failure.unwrap();
             assert_eq!(diagnostic.category, ErrorCategory::ExecutionFailed);
+            assert!(diagnostic.message.contains("启动失败"));
             assert!(diagnostic.message.contains(&result.invocation_id));
-            assert_eq!(result.stderr.preview, [LineKind::Error]);
+            assert!(!workspace.root().join("output/proof").exists());
         } else {
-            assert_eq!(result.exit_code, Some(0));
-            assert!(result.failure.is_none());
-            for stream in [result.stdout, result.stderr] {
-                if scenario == "flood" {
-                    assert_eq!(stream.bytes, 512 * (4096 + 17));
-                    assert_eq!(stream.lines, 512);
-                    assert!(stream.truncated);
-                    assert_eq!(stream.preview[0], LineKind::Info);
-                } else {
-                    assert_eq!(stream.bytes, 0);
+            assert_eq!(
+                result.invocation_id,
+                fs::read_to_string(workspace.root().join("output/proof")).unwrap()
+            );
+            assert!(result.pid.is_some());
+            if scenario == "fail" {
+                assert_eq!(result.exit_code, Some(17));
+                let diagnostic = result.failure.unwrap();
+                assert_eq!(diagnostic.category, ErrorCategory::ExecutionFailed);
+                assert!(diagnostic.message.contains(&result.invocation_id));
+                assert_eq!(result.stderr.preview, [LineKind::Error]);
+            } else {
+                assert_eq!(result.exit_code, Some(0));
+                assert!(result.failure.is_none());
+                for stream in [result.stdout, result.stderr] {
+                    if scenario == "flood" {
+                        assert_eq!(stream.bytes, 512 * (4096 + 17));
+                        assert_eq!(stream.lines, 512);
+                        assert!(stream.truncated);
+                        assert_eq!(stream.preview[0], LineKind::Info);
+                    } else {
+                        assert_eq!(stream.bytes, 0);
+                    }
                 }
             }
         }

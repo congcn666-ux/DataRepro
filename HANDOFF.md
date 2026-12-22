@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d3-04-adapter-process` 继续 [D3-04](docs/tasks/records/D3-04.md)。真实进程三种场景通过，待回归及异常启动检查。
+**下一步**　在 `feat/d3-04-adapter-process` 继续 [D3-04](docs/tasks/records/D3-04.md)。4 种进程场景通过，下一步全量回归。
 
 ## 换模型先核对
 
