@@ -38,6 +38,11 @@ try {
   await driver.wait(until.elementLocated(By.css('[role="status"]')), 15000);
   assert.equal(await driver.findElement(By.css("h1")).getText(), "DataRepro");
   assert.equal(await driver.findElement(By.css('[role="status"]')).getText(), "尚未打开项目");
+  await driver.findElement(By.xpath("//button[text()='试用示例']")).click();
+  await driver.wait(async () => {
+    const text = await driver.findElement(By.css('[role="status"]')).getText();
+    return text.includes("试用示例") && text.includes("试用");
+  }, 10000);
   assert.equal(instances().length, 1);
   const png = Buffer.from(await driver.takeScreenshot(), "base64");
   writeFileSync(resolve(out, "window.png"), png);

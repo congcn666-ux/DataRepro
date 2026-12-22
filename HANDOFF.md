@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D6-04](docs/tasks/records/D6-04.md) 在 feat/d6-04-projects。项目会话与试用示例已接通，接着做首页三种入口、历史过滤、复制运行和清理预览。
+**下一步**　[D6-04](docs/tasks/records/D6-04.md) 在 feat/d6-04-projects。首页三种入口和试用已在窗口验证，接着做历史过滤、复制运行、缺失附件重选和清理预览。
 
 ## 换模型先核对
 
