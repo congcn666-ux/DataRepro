@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d3-01-adapter-registry` 继续 [D3-01](docs/tasks/records/D3-01.md)。先实现本机登记及修订校验，再接入 CLI。尚未运行测试。
+**下一步**　在 `feat/d3-01-adapter-registry` 继续 [D3-01](docs/tasks/records/D3-01.md)。登记与重开校验通过，下一步接入 CLI 和外来引用反例。
 
 ## 换模型先核对
 
