@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d3-07-adapter-selfcheck` 继续 [D3-07](docs/tasks/records/D3-07.md)。本机 Python 3.11.9 与 Java 25 可用，先加入独立包装器。
+**下一步**　在 `feat/d3-07-adapter-selfcheck` 继续 [D3-07](docs/tasks/records/D3-07.md)。Python 与 Java 包装器已产出可比记录，下一步做两轮稳定性与漂移自检。
 
 ## 换模型先核对
 
