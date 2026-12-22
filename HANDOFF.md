@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D5-04](docs/tasks/records/D5-04.md) 验收记录已写入 `feat/d5-04-quick-verify`。全量回归已通过。下一步开 PR 并合入 main，随后开始 D5-05。
+**下一步**　[D5-05](docs/tasks/records/D5-05.md) 在 `feat/d5-05-full-verify`。D5-04 已合入 main `7cf759f`。下一步实现双范围合并判定，区分完整通过、新错误、缺原件、提交失败和两版同错。
 
 ## 换模型先核对
 
