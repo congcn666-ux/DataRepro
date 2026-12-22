@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D6-04](docs/tasks/records/D6-04.md) 远端检查已通过，合并 PR #38 后从 main 开始 [D6-05](docs/tasks/records/D6-05.md)。
+**下一步**　[D6-05](docs/tasks/records/D6-05.md) 在 feat/d6-05-inspect-page。D6-04 已合入 main 4d6a37c，先扩展桌面 inspect 摘要与阻断结果，再做剖析页。
 
 ## 换模型先核对
 
