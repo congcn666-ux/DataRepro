@@ -78,23 +78,25 @@ fn install_java(dir: &Path) -> PathBuf {
     let javac = find_tool("javac");
     fs::write(dir.join("java.path"), java.to_string_lossy().as_bytes()).unwrap();
     let src = wrappers_root().join("java/ProductAdapter.java");
-    let classes = dir.join("classes");
-    fs::create_dir(&classes).unwrap();
+    // Windows 的 JDK 启动器可能按系统代码页解码参数。
+    fs::copy(src, dir.join("ProductAdapter.java")).unwrap();
+    fs::create_dir(dir.join("classes")).unwrap();
     let compiled = Command::new(&javac)
-        .args(["-encoding", "UTF-8", "-d"])
-        .arg(&classes)
-        .arg(&src)
+        .current_dir(dir)
+        .args(["-encoding", "UTF-8", "-d", "classes", "ProductAdapter.java"])
         .status()
         .unwrap();
     assert!(compiled.success(), "javac 失败");
-    let jar = dir.join("product_adapter.jar");
     let packed = Command::new(find_tool("jar"))
-        .args(["cfe"])
-        .arg(&jar)
-        .arg("ProductAdapter")
-        .arg("-C")
-        .arg(&classes)
-        .arg(".")
+        .current_dir(dir)
+        .args([
+            "cfe",
+            "product_adapter.jar",
+            "ProductAdapter",
+            "-C",
+            "classes",
+            ".",
+        ])
         .status()
         .unwrap();
     assert!(packed.success(), "jar 失败");

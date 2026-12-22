@@ -1,0 +1,47 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  light:
+    name: fmt and core tests
+    if: github.event_name == 'push' && github.ref != 'refs/heads/main'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Light checks
+        shell: powershell
+        run: powershell -NoProfile -File scripts/ci-local.ps1 -Scenario light
+
+  full:
+    name: full engine regression
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Check Unicode wrapper paths
+        shell: powershell
+        run: cargo test --locked -p datarepro-sample-adapter --test d3_07_wrappers
+      - name: Full regression
+        id: regression
+        shell: powershell
+        run: powershell -NoProfile -File scripts/ci-local.ps1 -Scenario full
+      - name: Upload masked CI artifacts
+        if: always() && steps.regression.outputs.artifact_dir != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: masked-ci-artifacts
+          path: ${{ steps.regression.outputs.artifact_dir }}
+          if-no-files-found: ignore

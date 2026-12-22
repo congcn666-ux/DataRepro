@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D5-06](docs/tasks/records/D5-06.md) 已在 `feat/d5-06-verify-cli` 验收。全量回归通过。下一步开 PR 合入 main，随后开始 D5-07。
+**下一步**　[D5-07](docs/tasks/records/D5-07.md) 在 feat/d5-07-local-ci。复核 PR #33 中文路径修复与全量回归，检查产物。
 
 ## 换模型先核对
 

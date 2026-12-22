@@ -3,7 +3,15 @@ use datarepro_infra::diff_store::{DiffQueryFilter, DiffStore};
 use datarepro_infra::history_store::{query_run_history, HistoryQueryFilter};
 use datarepro_infra::project_store::ProjectStore;
 use serde_json::{json, Value};
-use std::{fs, path::PathBuf, process::Command, time::SystemTime};
+use std::{
+    fs,
+    path::PathBuf,
+    process::Command,
+    sync::atomic::{AtomicU64, Ordering},
+    time::SystemTime,
+};
+
+static TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
 struct Offline(PathBuf);
 
@@ -13,7 +21,8 @@ impl Offline {
             .duration_since(SystemTime::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let dir = std::env::temp_dir().join(format!("d2-12-{}-{nonce}", std::process::id()));
+        let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("d2-12-{}-{nonce}-{seq}", std::process::id()));
         fs::create_dir(&dir).unwrap();
         let work = Self(dir);
         work.run(

@@ -51,7 +51,14 @@ cargo test --locked -p datarepro-cli --test smoke
 
 # 6. CLI 最小冒烟（无需桌面）
 cargo run --locked -p datarepro-cli -- version --json
+
+# 7. 本地可重跑 CI
+powershell -NoProfile -File scripts/ci-local.ps1 -Scenario light
+powershell -NoProfile -File scripts/ci-local.ps1 -Scenario engine
+powershell -NoProfile -File scripts/ci-local.ps1 -Scenario full
 ```
+
+推送非 main 分支时，GitHub Actions 运行格式和核心测试。PR 与 main 运行完整引擎回归。工作流文件为 `.github/workflows/ci.yml`。D6 再加入 Vitest 和 Windows 桌面验证。
 
 ## 4. 含空格干净目录复测命令
 

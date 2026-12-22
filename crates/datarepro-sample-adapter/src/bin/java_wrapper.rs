@@ -11,11 +11,17 @@ fn main() {
         .and_then(|p| p.parent().map(PathBuf::from))
         .unwrap_or_else(|| process::exit(2));
     let java = fs::read_to_string(dir.join("java.path")).unwrap_or_else(|_| process::exit(2));
-    let jar = dir.join("product_adapter.jar");
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    if args.len() != 2 || args[0] != "--request" || args[1].is_empty() {
+        process::exit(2);
+    }
+    // 先按调用方工作目录解析路径。Windows 环境块保留 Unicode，
+    // 避免 JDK 启动器按本机代码页转换中文命令行参数。
+    let request = std::path::absolute(&args[1]).unwrap_or_else(|_| process::exit(2));
     let status = Command::new(java.trim())
-        .arg("-jar")
-        .arg(jar)
-        .args(env::args_os().skip(1))
+        .current_dir(dir)
+        .env("DATAREPRO_JAVA_REQUEST", request)
+        .args(["-jar", "product_adapter.jar", "--request-env"])
         .status()
         .unwrap_or_else(|_| process::exit(2));
     process::exit(status.code().unwrap_or(1));
