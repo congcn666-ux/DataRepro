@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D5-07](docs/tasks/records/D5-07.md) 在 feat/d5-07-local-ci。PR #33 合入 main，回归与产物通过。下一步核对 D5-08 的 E13 证据。
+**下一步**　[D5-08](docs/tasks/records/D5-08.md) 在 main 登记 E13 缺项，下一步执行 D5-09 技术验收。M2 待试点。
 
 ## 换模型先核对
 
