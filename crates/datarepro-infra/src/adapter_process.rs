@@ -1,4 +1,6 @@
 //! 受信适配器的进程调用与有界诊断。外部原文永不进入可序列化结果。
+#[cfg(windows)]
+mod windows;
 use serde::{Deserialize, Serialize};
 use std::io::{self, Read};
 
@@ -148,11 +150,6 @@ pub fn run_adapter(
         .arg(workspace.request_path())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x08000000); // CREATE_NO_WINDOW
-    }
     let id = &workspace.request().invocation_id;
     let mut result = ProcessResult {
         invocation_id: id.clone(),
@@ -164,14 +161,18 @@ pub fn run_adapter(
         failure: None,
     };
     let start = Instant::now();
-    match command.spawn() {
+    #[cfg(windows)]
+    let spawned = windows::Tree::spawn(&mut command);
+    #[cfg(not(windows))]
+    let spawned = command.spawn().map(|child| (child, ()));
+    match spawned {
         Err(err) => {
             result.failure = Some(failure(
                 format!("调用 {id} 启动失败（{:?}）", err.kind()),
                 false,
             ))
         }
-        Ok(mut child) => {
+        Ok((mut child, _tree)) => {
             result.pid = Some(child.id());
             match drain_and_wait(&mut child) {
                 Ok((status, out, err)) => {

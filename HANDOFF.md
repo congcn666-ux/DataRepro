@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d3-05-process-tree` 继续 [D3-05](docs/tasks/records/D3-05.md)。先实现 Windows 单次调用进程树绑定，再加超时、取消与异常隔离。尚未验证。
+**下一步**　在 `feat/d3-05-process-tree` 继续 [D3-05](docs/tasks/records/D3-05.md)。挂起绑定后恢复入口已通过原 4 个场景，下一步接入有时限的等待与取消。
 
 ## 换模型先核对
 
