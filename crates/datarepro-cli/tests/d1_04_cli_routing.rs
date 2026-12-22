@@ -82,9 +82,9 @@ fn subprocess_conflicting_and_unknown_flags_return_exit_code_2_with_stderr_diagn
 fn subprocess_unenabled_commands_fail_explicitly_without_waiting_for_stdin() {
     let out = Command::new(bin())
         .stdin(Stdio::null())
-        .args(["case", "--json"])
+        .args(["verify", "--json"])
         .output()
-        .expect("run unenabled case");
+        .expect("run unenabled verify");
 
     assert_eq!(out.status.code(), Some(2));
     let stdout = String::from_utf8(out.stdout).unwrap();
@@ -92,7 +92,7 @@ fn subprocess_unenabled_commands_fail_explicitly_without_waiting_for_stdin() {
     let parsed: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
     assert_eq!(parsed["ok"], false);
     assert_eq!(parsed["exit_code"], 2);
-    assert_eq!(parsed["command"], "case");
+    assert_eq!(parsed["command"], "verify");
     assert!(parsed["summary"]
         .as_str()
         .unwrap()

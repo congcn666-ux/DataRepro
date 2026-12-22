@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D5-03](docs/tasks/records/D5-03.md) 在 `feat/d5-03-case-publish`。缺陷版反证、空断言和超时拒绝已通过。下一步跑全量回归，通过后写验收记录并开 PR。
+**下一步**　[D5-03](docs/tasks/records/D5-03.md) 在 `feat/d5-03-case-publish`。D1-04 未开放命令断言已改到仍未接入的 `verify`。下一步跑全量回归，通过后写验收记录并开 PR。
 
 ## 换模型先核对
 
