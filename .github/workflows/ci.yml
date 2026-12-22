@@ -45,3 +45,20 @@ jobs:
           name: masked-ci-artifacts
           path: ${{ steps.regression.outputs.artifact_dir }}
           if-no-files-found: ignore
+
+  desktop:
+    name: Windows desktop smoke
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Vitest and WebView2 smoke
+        shell: powershell
+        run: powershell -NoProfile -File scripts/ci-desktop.ps1
