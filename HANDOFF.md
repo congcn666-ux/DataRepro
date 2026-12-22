@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d4-04-three-state-verdict` 继续 [D4-04](docs/tasks/records/D4-04.md)。从 a61de2f 开工。下一步实现命中、未命中、未知三态判定。
+**下一步**　在 `feat/d4-04-three-state-verdict` 继续 [D4-04](docs/tasks/records/D4-04.md)。核心三态判定 5 项通过，下一步接到真实双导入候选运行。
 
 ## 换模型先核对
 
