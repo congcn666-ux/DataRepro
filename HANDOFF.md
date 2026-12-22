@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d3-10-m1-acceptance` 继续 [D3-10](docs/tasks/records/D3-10.md)。独立安装 CLI 已重跑 D1/D2/D3，S1 三次业务差异一致。下一步做全量回归并写阶段结论。
+**下一步**　D3-10 已在 `feat/d3-10-m1-acceptance` 验收。全量 99 条常规测试通过。下一步开 PR 合入 main，随后开始 D4-01。
 
 ## 换模型先核对
 
