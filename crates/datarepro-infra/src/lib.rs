@@ -10,6 +10,7 @@ pub mod commit_accept;
 pub mod compare_service;
 pub mod csv_reader;
 pub mod diff_store;
+pub mod dual_compare;
 pub mod hash;
 pub mod history_store;
 pub mod input_intake;
