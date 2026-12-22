@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d4-01-source-trace` 继续 [D4-01](docs/tasks/records/D4-01.md)。S1 已追溯到原第 44、799 行，CSV 多行字段未误标下条。下一步做全量回归并准备验收。
+**下一步**　D4-01 已在 `feat/d4-01-source-trace` 验收。全量回归通过。下一步开 PR 合入 main，随后开始 D4-02。
 
 ## 换模型先核对
 
