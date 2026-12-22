@@ -4,6 +4,7 @@
 
 pub mod assertions;
 pub mod baseline;
+pub mod candidate_cache;
 pub mod candidate_verdict;
 pub mod canonical;
 pub mod chunk_search;

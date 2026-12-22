@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d4-07-candidate-cache` 继续 [D4-07](docs/tasks/records/D4-07.md)。先按原件、行序列、写入器、构建、种子、目标和规则划分缓存，再核对复用与必须重跑的情形。
+**下一步**　在 `feat/d4-07-candidate-cache` 继续 [D4-07](docs/tasks/records/D4-07.md)。缓存复用与四类重跑已通过，下一步全量回归并验收。
 
 ## 换模型先核对
 
