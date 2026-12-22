@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d2-11-offline-benchmark` 继续 [D2-11](docs/tasks/records/D2-11.md)。release 构建和 2000 行冒烟通过。下一步运行 python -X utf8 tests/benchmark_offline.py，首轮预热，后五轮计入统计。
+**下一步**　在 `feat/d2-11-offline-benchmark` 继续 [D2-11](docs/tasks/records/D2-11.md)。D2-11 已完成本机测量，核对 PR 合入后从 main 开始 [D2-12](docs/tasks/D2.md#d2-12)。
 
 ## 换模型先核对
 
