@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d4-02-freeze-target` 继续 [D4-02](docs/tasks/records/D4-02.md)。S1 组合目标已写入运行目录并复判。下一步做全量回归并准备验收。
+**下一步**　D4-02 已在 `feat/d4-02-freeze-target` 验收。全量回归通过。下一步开 PR 合入 main，随后开始 D4-03。
 
 ## 换模型先核对
 
