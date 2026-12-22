@@ -36,6 +36,10 @@ pub enum Variant {
     C,
     /// 故意不写任何记录的空导入。
     Empty,
+    /// 精简样本正确，但原表另一商品数量被改错。
+    NewError,
+    /// 与错误基准同样把货号 123 的数量写成 99。
+    WrongQty,
 }
 
 impl Variant {
@@ -45,6 +49,14 @@ impl Variant {
             Self::B => concat!("datarepro-sample-adapter-b@", env!("CARGO_PKG_VERSION")),
             Self::C => concat!("datarepro-sample-adapter-c@", env!("CARGO_PKG_VERSION")),
             Self::Empty => concat!("datarepro-sample-adapter-empty@", env!("CARGO_PKG_VERSION")),
+            Self::NewError => concat!(
+                "datarepro-sample-adapter-new-error@",
+                env!("CARGO_PKG_VERSION")
+            ),
+            Self::WrongQty => concat!(
+                "datarepro-sample-adapter-wrong-qty@",
+                env!("CARGO_PKG_VERSION")
+            ),
         }
     }
 }
@@ -87,10 +99,12 @@ fn run(
                     "b" | "B" => Some(Variant::B),
                     "c" | "C" => Some(Variant::C),
                     "empty" | "EMPTY" => Some(Variant::Empty),
+                    "new-error" | "NEW-ERROR" => Some(Variant::NewError),
+                    "wrong-qty" | "WRONG-QTY" => Some(Variant::WrongQty),
                     other => {
                         return Err(format!(
-                            "不支持的 variant `{other}`，仅支持 a、b、c 或 empty"
-                        ))
+                        "不支持的 variant `{other}`，仅支持 a、b、c、empty、new-error 或 wrong-qty"
+                    ))
                     }
                 };
             }
@@ -270,9 +284,15 @@ fn import_csv(input: &Path, db_path: &Path, variant: Variant) -> SampleResult<u6
             } else {
                 raw
             };
-            let qty = text(2)?
+            let mut qty = text(2)?
                 .parse::<i64>()
                 .map_err(|_| format!("第 {i} 行数量无效"))?;
+            if variant == Variant::NewError && sku == "P00001" {
+                qty += 1;
+            }
+            if variant == Variant::WrongQty && sku == "123" {
+                qty = 99;
+            }
             if !is_valid_decimal_string(text(3)?) || !is_valid_decimal_string(text(4)?) {
                 return Err(format!("第 {i} 行单价或金额无效").into());
             }
