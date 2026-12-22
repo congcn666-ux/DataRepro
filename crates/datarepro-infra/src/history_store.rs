@@ -9,7 +9,6 @@ use rusqlite::{params, types::Value};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::artifact_publish::ensure_artifacts_table;
 use crate::compare_service::CompareManifest;
 use crate::project_store::{ProjectStore, ProjectStoreError};
 
@@ -162,8 +161,14 @@ pub fn query_run_history(
     project: &ProjectStore,
     filter: &HistoryQueryFilter,
 ) -> Result<Vec<RunHistoryEntry>, HistoryError> {
-    let _ = ensure_artifacts_table(project);
-    ensure_case_refs_table(project)?;
+    let mut art_stmt = if has_table(project, "artifacts")? {
+        Some(project.connection().prepare(
+            "SELECT artifact_id, artifact_type, relative_path, size_bytes
+             FROM artifacts WHERE run_id = ?1 ORDER BY created_at ASC",
+        )?)
+    } else {
+        None
+    };
 
     let mut clauses = Vec::new();
     let mut values: Vec<Value> = Vec::new();
@@ -235,7 +240,7 @@ pub fn query_run_history(
             match project.get_input(iid) {
                 Ok(inp) => {
                     let abs = project.root().join(&inp.relative_path);
-                    if !inp.available || !abs.exists() {
+                    if !inp.available || !abs.is_file() {
                         missing_inputs.push(inp.relative_path);
                     }
                 }
@@ -244,37 +249,34 @@ pub fn query_run_history(
         }
 
         // 检查 artifacts 登记的所有制品存在性
-        let mut art_stmt = project.connection().prepare(
-            "SELECT artifact_id, artifact_type, relative_path, size_bytes
-             FROM artifacts WHERE run_id = ?1 ORDER BY created_at ASC",
-        )?;
-        let art_rows = art_stmt.query_map(params![&run_id], |ar| {
-            Ok((
-                ar.get::<_, String>(0)?,
-                ar.get::<_, String>(1)?,
-                ar.get::<_, String>(2)?,
-                ar.get::<_, i64>(3)? as u64,
-            ))
-        })?;
-
         let mut artifacts = Vec::new();
         let mut missing_artifacts = Vec::new();
-        for ar in art_rows {
-            let (art_id, art_type, rel_path, size_bytes) = ar?;
-            let abs = project.root().join(&rel_path);
-            let exists = abs.exists();
-            if !exists {
-                missing_artifacts.push(rel_path.clone());
-            }
-            artifacts.push(ArtifactPresence {
-                artifact_id: art_id,
-                artifact_type: art_type,
-                relative_path: rel_path,
-                declared_size_bytes: size_bytes,
-                exists,
-            });
-        }
+        if let Some(ref mut art_stmt) = art_stmt {
+            let art_rows = art_stmt.query_map(params![&run_id], |ar| {
+                Ok((
+                    ar.get::<_, String>(0)?,
+                    ar.get::<_, String>(1)?,
+                    ar.get::<_, String>(2)?,
+                    ar.get::<_, i64>(3)? as u64,
+                ))
+            })?;
 
+            for ar in art_rows {
+                let (art_id, art_type, rel_path, size_bytes) = ar?;
+                let abs = project.root().join(&rel_path);
+                let exists = abs.is_file();
+                if !exists {
+                    missing_artifacts.push(rel_path.clone());
+                }
+                artifacts.push(ArtifactPresence {
+                    artifact_id: art_id,
+                    artifact_type: art_type,
+                    relative_path: rel_path,
+                    declared_size_bytes: size_bytes,
+                    exists,
+                });
+            }
+        }
         // 同时检查运行目录下 compare_manifest.json 声明的运行级数据库是否存在
         let run_dir = project.root().join("runs").join(&run_id);
         let manifest_path = run_dir.join("compare_manifest.json");
@@ -283,13 +285,12 @@ pub fn query_run_history(
             if let Ok(raw) = fs::read_to_string(&manifest_path) {
                 if let Ok(m) = serde_json::from_str::<CompareManifest>(&raw) {
                     total_diff_items = Some(m.total_diff_items);
-                    for rel_opt in [&m.snapshots_db_relative_path, &m.diffs_db_relative_path] {
-                        if let Some(rel) = rel_opt {
-                            if !project.root().join(rel).exists()
-                                && !missing_artifacts.contains(rel)
-                            {
-                                missing_artifacts.push(rel.clone());
-                            }
+                    for rel in [&m.snapshots_db_relative_path, &m.diffs_db_relative_path]
+                        .into_iter()
+                        .flatten()
+                    {
+                        if !project.root().join(rel).is_file() && !missing_artifacts.contains(rel) {
+                            missing_artifacts.push(rel.clone());
                         }
                     }
                 }

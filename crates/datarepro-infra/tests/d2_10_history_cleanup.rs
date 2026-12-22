@@ -33,7 +33,7 @@ fn temp_dir(tag: &str) -> PathBuf {
 fn f15_t03_history_filtering_missing_artifact_marking_and_cleanup_protection() {
     let dir = temp_dir("history");
     let proj_dir = dir.join("proj");
-    let (_store, _) = ProjectStore::create(
+    let (initial, _) = ProjectStore::create(
         &proj_dir,
         "D2-10 历史与清理项目",
         ProjectMode::SnapshotOnly,
@@ -41,6 +41,19 @@ fn f15_t03_history_filtering_missing_artifact_marking_and_cleanup_protection() {
     )
     .unwrap();
 
+    initial
+        .connection()
+        .execute_batch("PRAGMA query_only=ON")
+        .unwrap();
+    assert!(query_run_history(&initial, &HistoryQueryFilter::default())
+        .unwrap()
+        .is_empty());
+    assert!(
+        !preview_cleanup(&initial, &CleanupAction::RemoveTempFiles)
+            .unwrap()
+            .deletes_files
+    );
+    drop(initial);
     let a_csv = dir.join("a.csv");
     let b_same = dir.join("b_same.csv");
     let b_diff = dir.join("b_diff.csv");
@@ -317,5 +330,20 @@ fn f15_t03_history_filtering_missing_artifact_marking_and_cleanup_protection() {
         .join("compare_manifest.json")
         .exists());
 
-    let _ = fs::remove_dir_all(&dir);
+    drop(reopened);
+    drop(store);
+    let (final_store, _) = ProjectStore::open(&proj_dir).unwrap();
+    let final_rows = query_run_history(&final_store, &HistoryQueryFilter::default()).unwrap();
+    assert_eq!(final_rows.len(), 2);
+    assert_eq!(
+        final_rows[0].total_diff_items,
+        Some(run_diff.manifest.total_diff_items)
+    );
+    assert!(!final_rows[0].can_replay);
+    assert!(final_rows[0]
+        .missing_artifacts
+        .iter()
+        .any(|p| p.ends_with("snapshots.sqlite")));
+    drop(final_store);
+    fs::remove_dir_all(&dir).unwrap();
 }

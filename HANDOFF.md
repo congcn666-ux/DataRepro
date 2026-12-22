@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d2-10-history-cleanup` 继续 [D2-10](docs/tasks/records/D2-10.md)。清理范围和唯一副本保护定向通过，待做全量回归。
+**下一步**　在 `feat/d2-10-history-cleanup` 继续 [D2-10](docs/tasks/records/D2-10.md)。只读历史与清理后重开定向通过，Clippy 通过，下一步跑全量测试。
 
 ## 换模型先核对
 
