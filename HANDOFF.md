@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D5-06](docs/tasks/records/D5-06.md) 在 `feat/d5-06-verify-cli`。`verify` 命令已接线。下一步用独立进程验收退出码 0/1/4 以及 JSON 与离线报告一致。
+**下一步**　[D5-06](docs/tasks/records/D5-06.md) 在 `feat/d5-06-verify-cli`。独立进程已验收退出码 0/1/4 与 JSON/离线报告一致。下一步跑全量回归，再写验收记录、开 PR 并合入。
 
 ## 换模型先核对
 
