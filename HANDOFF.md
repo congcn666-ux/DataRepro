@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D5-07](docs/tasks/records/D5-07.md) 在 `feat/d5-07-local-ci`。引擎场景本地已通过：正确 C 退出 0，故障 B 退出 1，坏配置退出 2，丢失终态阻止通过。下一步跑全量回归，核对远程 Actions 是否实际运行，再写验收。
+**下一步**　[D5-07](docs/tasks/records/D5-07.md) 在 `feat/d5-07-local-ci`。本地全量 CI 已通过。PR 完整回归因 D2-12 并行临时目录冲突失败，已修序号。下一步复跑 D2-12、推送并等待 PR Actions。
 
 ## 换模型先核对
 
