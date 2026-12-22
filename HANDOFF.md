@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D6-04](docs/tasks/records/D6-04.md) 在 feat/d6-04-projects。历史查询、复制运行、过期附件重绑和清理预览已在 Rust 侧接通，接着做首页历史交互和窗口验证。
+**下一步**　[D6-04](docs/tasks/records/D6-04.md) 在 feat/d6-04-projects。试用示例已带一条可过滤的冻结运行，接着做首页历史交互和窗口验证。
 
 ## 换模型先核对
 

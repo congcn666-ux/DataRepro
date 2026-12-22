@@ -49,14 +49,15 @@ impl Session {
     pub fn start_trial(&mut self, trial_root: &Path) -> Result<ProjectMeta, String> {
         fs::create_dir_all(trial_root).map_err(|e| e.to_string())?;
         let root = trial_root.join(format!("trial-{}", uuid::Uuid::new_v4().simple()));
-        let (store, meta) = ProjectStore::create(
+        let (mut store, meta) = ProjectStore::create(
             &root,
             "试用示例",
             ProjectMode::SnapshotOnly,
             RetentionPolicy::WorkSession,
         )
         .map_err(|e| e.to_string())?;
-        write_trial_inputs(&store)?;
+        let input_ids = write_trial_inputs(&store)?;
+        seed_trial_run(&mut store, &input_ids)?;
         self.store = Some(store);
         self.readonly = false;
         self.trial = true;
@@ -147,17 +148,41 @@ impl Session {
     }
 }
 
-fn write_trial_inputs(store: &ProjectStore) -> Result<(), String> {
+fn write_trial_inputs(store: &ProjectStore) -> Result<Vec<String>, String> {
     let dir = store.root().join("work");
     let left = dir.join("s0_left.csv");
     let right = dir.join("s0_right_reordered.csv");
     fs::write(&left, S0_LEFT).map_err(|e| e.to_string())?;
     fs::write(&right, S0_RIGHT).map_err(|e| e.to_string())?;
-    store
+    let left_id = store
         .register_input_file(&left, "text/csv", None, Some("utf-8"))
+        .map_err(|e| e.to_string())?
+        .input_id;
+    let right_id = store
+        .register_input_file(&right, "text/csv", None, Some("utf-8"))
+        .map_err(|e| e.to_string())?
+        .input_id;
+    Ok(vec![left_id, right_id])
+}
+
+fn seed_trial_run(store: &mut ProjectStore, input_ids: &[String]) -> Result<(), String> {
+    let draft = store
+        .save_profile_draft(None, "试用规则", None, None, "{}", "试用示例")
+        .map_err(|e| e.to_string())?;
+    let rev = store
+        .freeze_profile_revision(&draft.draft_id, None)
         .map_err(|e| e.to_string())?;
     store
-        .register_input_file(&right, "text/csv", None, Some("utf-8"))
+        .create_frozen_run(
+            None,
+            ProjectMode::SnapshotOnly,
+            &rev.profile_id,
+            rev.revision,
+            input_ids,
+            None,
+            "左",
+            "右",
+        )
         .map_err(|e| e.to_string())?;
     Ok(())
 }
@@ -185,6 +210,10 @@ mod tests {
             .path()
             .join("inputs");
         assert_eq!(inputs.read_dir().unwrap().count(), 2);
+        let history = session.history(&HistoryQueryFilter::default()).unwrap();
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].baseline_label, "左");
+        assert_eq!(history[0].candidate_label, "右");
         let _ = fs::remove_dir_all(root);
     }
 

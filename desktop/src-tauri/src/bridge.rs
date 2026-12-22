@@ -933,7 +933,47 @@ mod tests {
             .unwrap()
             .data
             .unwrap();
-        assert_eq!(history.as_array().unwrap().len(), 0);
+        assert_eq!(history.as_array().unwrap().len(), 1);
+        let filtered = bridge
+            .execute(&req("query_history", json!({"version_label": "左"})), None)
+            .unwrap()
+            .data
+            .unwrap();
+        assert_eq!(filtered.as_array().unwrap().len(), 1);
+        let missed = bridge
+            .execute(
+                &req("query_history", json!({"version_label": "不存在"})),
+                None,
+            )
+            .unwrap()
+            .data
+            .unwrap();
+        assert_eq!(missed.as_array().unwrap().len(), 0);
+        let run_id = history[0]["run_id"].as_str().unwrap().to_string();
+        let cloned = bridge
+            .execute(&req("clone_run", json!({"run_id": run_id})), None)
+            .unwrap()
+            .data
+            .unwrap();
+        assert_eq!(cloned["source_run_id"], run_id);
+        let after = bridge
+            .execute(&req("query_history", json!({})), None)
+            .unwrap()
+            .data
+            .unwrap();
+        assert_eq!(after.as_array().unwrap().len(), 1);
+        let preview = bridge
+            .execute(
+                &req(
+                    "preview_cleanup",
+                    json!({"action": "archive_run", "run_id": run_id}),
+                ),
+                None,
+            )
+            .unwrap()
+            .data
+            .unwrap();
+        assert_eq!(preview["deletes_files"], false);
         assert!(bridge
             .execute(&req("clone_run", json!({"run_id": "run_missing"})), None)
             .is_err());
