@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d4-07-candidate-cache` 继续 [D4-07](docs/tasks/records/D4-07.md)。缓存复用与四类重跑已通过，下一步全量回归并验收。
+**下一步**　D4-07 已在 `feat/d4-07-candidate-cache` 验收，待 PR 合入 `main` 后开始 [D4-08](docs/tasks/D4.md#d4-08)。
 
 ## 换模型先核对
 
