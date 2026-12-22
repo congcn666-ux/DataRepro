@@ -24,6 +24,7 @@ pub mod report_export;
 pub mod run_control;
 pub mod snapshot_merge;
 pub mod snapshot_store;
+pub mod source_trace;
 pub mod synthetic;
 pub mod xlsx_preflight;
 pub mod xlsx_reader;

@@ -9,9 +9,11 @@ use datarepro_core::contract::{
     ProtocolVersion, RecordLine, SnapshotSourceKind, SourceRef, TypedValue,
 };
 use datarepro_core::rules::{compile_contract, CompareContract, FieldRuleSpec, TextNormalization};
+use datarepro_core::source_trace::{InputKeyRow, SourceConfidence};
 use datarepro_infra::commit_accept::AcceptedCommit;
 use datarepro_infra::hash::sha256_file_prefixed;
 use datarepro_infra::snapshot_store::{SnapshotSide, SnapshotStore};
+use datarepro_infra::source_trace::trace_stored_record;
 use rusqlite::Connection;
 
 fn temp_dir(label: &str) -> PathBuf {
@@ -163,6 +165,40 @@ fn committed_snapshot_keeps_all_source_refs_including_merged_rows() {
     assert_eq!(missing.len(), 1);
     assert!(missing[0].source_refs.is_empty());
     assert_eq!(missing[0].source_ref.origin_row, None);
+    assert_eq!(missing[0].source_ref.logical_row, 3);
+
+    let inputs = [
+        InputKeyRow {
+            logical_row: 44,
+            physical_start_row: 45,
+            physical_end_row: 45,
+            origin_row: Some(44),
+            key_token: Some(sku_token("123")),
+        },
+        InputKeyRow {
+            logical_row: 799,
+            physical_start_row: 800,
+            physical_end_row: 800,
+            origin_row: Some(799),
+            key_token: Some(sku_token("123")),
+        },
+        InputKeyRow {
+            logical_row: 3,
+            physical_start_row: 4,
+            physical_end_row: 4,
+            origin_row: Some(3),
+            key_token: Some(sku_token("P0001")),
+        },
+    ];
+    let direct = trace_stored_record(&merged[0], &inputs);
+    assert_eq!(direct.confidence, SourceConfidence::Direct);
+    let origins: Vec<_> = direct.sources.iter().map(|s| s.origin_row).collect();
+    assert_eq!(origins, [Some(44), Some(799)]);
+
+    let inferred = trace_stored_record(&missing[0], &inputs);
+    assert_eq!(inferred.confidence, SourceConfidence::Inferred);
+    assert!(inferred.sources.is_empty());
+    assert_eq!(inferred.inferred_inputs[0].origin_row, Some(3));
     assert_eq!(missing[0].source_ref.logical_row, 3);
 
     drop(store);

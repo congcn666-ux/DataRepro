@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d4-01-source-trace` 继续 [D4-01](docs/tasks/records/D4-01.md)。快照已保留全部来源行。下一步实现直接证据、精确键推断和未知三类追踪。
+**下一步**　在 `feat/d4-01-source-trace` 继续 [D4-01](docs/tasks/records/D4-01.md)。三类来源可信度已实现。下一步用 S1 双导入核对原第 44、799 行，并验证 CSV 多行字段。
 
 ## 换模型先核对
 
