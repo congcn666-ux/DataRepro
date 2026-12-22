@@ -29,6 +29,8 @@ fn probe(path: &Path) {
         "quiet" => (),
         #[cfg(windows)]
         "tree_timeout" | "tree_cancel" | "parent_exits" => {
+            // parent_exits 特意让父进程先退出。测试驱动在独立作业外持有父子句柄并等待两者结束。
+            #[allow(clippy::zombie_processes)]
             let mut sleeper = Command::new(env::current_exe().unwrap())
                 .arg("--sleeper")
                 .spawn()

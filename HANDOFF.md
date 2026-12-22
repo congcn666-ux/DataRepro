@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d3-05-process-tree` 继续 [D3-05](docs/tasks/records/D3-05.md)。10 个进程场景通过，待核验隔离失败路径与全量回归。
+**下一步**　在 `feat/d3-05-process-tree` 继续 [D3-05](docs/tasks/records/D3-05.md)。严格 Clippy 通过，下一步测试隔离标记。
 
 ## 换模型先核对
 
