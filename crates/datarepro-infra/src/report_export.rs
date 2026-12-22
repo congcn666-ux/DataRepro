@@ -187,16 +187,22 @@ pub fn export_run_report(
         let now = Utc::now().to_rfc3339();
         for f in &published {
             let art_id = format!("art_{}_{}_{}", run_id, model.report_id, f.format);
-            let rel_or_name = f
-                .path
-                .strip_prefix(project.root())
-                .map(|p| p.to_string_lossy().replace('\\', "/"))
-                .unwrap_or_else(|_| {
+            // 外部导出只登记文件名和摘要，不能按项目相对路径检查。
+            let relative = project.root().canonicalize().ok().and_then(|root| {
+                let target = f.path.canonicalize().ok()?;
+                Some(target.strip_prefix(root).ok()?.to_str()?.replace('\\', "/"))
+            });
+            let (kind, rel_or_name) = match relative {
+                Some(path) => (format!("report_{}", f.format), path),
+                None => (
+                    format!("external_report_{}", f.format),
                     f.path
                         .file_name()
-                        .map(|n| n.to_string_lossy().to_string())
-                        .unwrap_or_else(|| "exported_report".to_string())
-                });
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned(),
+                ),
+            };
             let _ = project.connection().execute(
                 "INSERT OR IGNORE INTO artifacts (
                     artifact_id, run_id, artifact_type, relative_path, size_bytes, digest, created_at
@@ -204,7 +210,7 @@ pub fn export_run_report(
                 params![
                     art_id,
                     run_id,
-                    format!("report_{}", f.format),
+                    kind,
                     rel_or_name,
                     f.size_bytes as i64,
                     f.digest,
