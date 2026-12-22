@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D5-05](docs/tasks/records/D5-05.md) 在 `feat/d5-05-full-verify`。D5-04 已合入 main `7cf759f`。下一步实现双范围合并判定，区分完整通过、新错误、缺原件、提交失败和两版同错。
+**下一步**　[D5-05](docs/tasks/records/D5-05.md) 在 `feat/d5-05-full-verify`。双范围合并判定已通过。下一步接入真实原表全量验证，覆盖完整通过、新错误、缺原件、提交失败和两版同错。
 
 ## 换模型先核对
 
