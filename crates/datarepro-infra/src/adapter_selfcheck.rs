@@ -47,6 +47,16 @@ pub fn run_self_check(
     let registered = AdapterRegistry::resolve_user(adapter)
         .map_err(|e| SelfCheckError::Failed(e.to_string()))?;
     let reset_declared = registered.registration.spec.supports_reset;
+    if !reset_declared {
+        return Ok(SelfCheckReport {
+            stable: false,
+            reduction_allowed: false,
+            reset_declared: false,
+            diffs: vec!["未声明可重置，禁用约简".into()],
+            empty_rounds: Vec::new(),
+            small_rounds: Vec::new(),
+        });
+    }
     let empty_rounds = run_rounds(project_root, empty, adapter, "empty")?;
     let small_rounds = run_rounds(project_root, small, adapter, "small")?;
     let mut diffs = Vec::new();

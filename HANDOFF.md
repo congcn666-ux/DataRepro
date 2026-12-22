@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d3-07-adapter-selfcheck` 继续 [D3-07](docs/tasks/records/D3-07.md)。合成探针两轮自检与漂移对照已通过，下一步用样例 A 复跑空表和小表，并核对未声明重置时禁用约简。
+**下一步**　在 `feat/d3-07-adapter-selfcheck` 继续 [D3-07](docs/tasks/records/D3-07.md)。未声明重置时自检禁用约简。下一步用样例 A 对空表和小表各跑两轮。
 
 ## 换模型先核对
 

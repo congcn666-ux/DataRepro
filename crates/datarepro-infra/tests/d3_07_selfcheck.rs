@@ -180,6 +180,29 @@ fn driver() {
         report.small_rounds[1].invocation_id,
         report.diffs.len()
     );
+    let frozen = AdapterRegistry::open_user()
+        .unwrap()
+        .register(
+            AdapterSpec {
+                alias: "frozen".into(),
+                protocol: 1,
+                build_id: "v1".into(),
+                formats: [AdapterFormat::Csv].into(),
+                supports_reset: false,
+                supports_trace: false,
+                allowed_env: Default::default(),
+            },
+            &env::current_exe().unwrap(),
+            &[],
+        )
+        .unwrap()
+        .reference;
+    let report = run_self_check(&root, &empty_inputs, &small_inputs, &frozen).unwrap();
+    assert!(!report.reset_declared && !report.reduction_allowed && !report.stable);
+    assert_eq!(report.diffs, ["未声明可重置，禁用约简"]);
+    assert!(report.empty_rounds.is_empty() && report.small_rounds.is_empty());
+    println!("no_reset reduction_allowed=false");
+
     restore_inputs(&root, &empty);
     restore_inputs(&root, &small);
 }
