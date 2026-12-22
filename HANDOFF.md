@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d4-11-reduce-cli` 继续 [D4-11](docs/tasks/records/D4-11.md)。公开 target/reduce、预算退出码 4 与事件终态已通过 CLI 实测。下一步全量回归并验收。
+**下一步**　[D4-11](docs/tasks/records/D4-11.md) 已在 `feat/d4-11-reduce-cli` 验收。在 50ccc8f 全量回归通过。下一步开 PR 合入 main，随后从 main 开始 D4-12。
 
 ## 换模型先核对
 
