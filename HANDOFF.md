@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D6-01](docs/tasks/records/D6-01.md) 在 feat/d6-01-desktop。PR #35 首次桌面作业失败，等待新提交验证，不合并失败检查。
+**下一步**　[D6-01](docs/tasks/records/D6-01.md) 在 feat/d6-01-desktop。复核 PR #35 新的独立启动方式及完整回归。
 
 ## 换模型先核对
 
