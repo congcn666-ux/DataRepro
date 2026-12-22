@@ -69,7 +69,7 @@
 - [x] [D3-05](D3.md#d3-05) 实现超时、取消与进程树回收 · F06/F16 · 前置 D3-04 · 执行/进程 · 已完成 · feat/d3-05-process-tree · [记录](records/D3-05.md)
 - [x] [D3-06](D3.md#d3-06) 验收真实提交清单 · F07 · 前置 D3-02 · 存储/接入 · 已完成 · feat/d3-06-commit-manifest · [记录](records/D3-06.md)
 - [x] [D3-07](D3.md#d3-07) 检测接入稳定性及跨语言兼容 · F05/F06/F07 · 前置 D3-05、D3-06 · 接入/自检 · 已完成 · feat/d3-07-adapter-selfcheck · [记录](records/D3-07.md)
-- [ ] [D3-08](D3.md#d3-08) 串联双版本 compare · F05/F06/F07/F08/F16 · 前置 D3-07 · 执行/编排 · 待办
+- [ ] [D3-08](D3.md#d3-08) 串联双版本 compare · F05/F06/F07/F08/F16 · 前置 D3-07 · 执行/编排 · 进行中 · feat/d3-08-dual-compare · [记录](records/D3-08.md)
 - [ ] [D3-09](D3.md#d3-09) 接入 status、cancel 与失败报告 · F06/F15/F16 · 前置 D3-08 · 入口/运行控制 · 待办
 - [ ] [D3-10](D3.md#d3-10) 验证 M1 双模式发行候选 · F05/F06/F16 · 前置 D3-09 · 集成/阶段验收 · 待办
 

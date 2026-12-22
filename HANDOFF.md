@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D3-07](docs/tasks/records/D3-07.md) 在 `feat/d3-07-adapter-selfcheck` 通过本地验收（93 条常规测试、两轮自检、漂移禁用约简、Python 与 Java 可比记录、格式及严格 Clippy）。核对合入后从 main 开始 [D3-08](docs/tasks/D3.md#d3-08)。
+**下一步**　在 `feat/d3-08-dual-compare` 继续 [D3-08](docs/tasks/records/D3-08.md)。从 911af91 开工，下一步实现双导入 compare 编排并核对模式互斥。
 
 ## 换模型先核对
 
