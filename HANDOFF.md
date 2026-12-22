@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　D4-02 已在 `feat/d4-02-freeze-target` 验收。全量回归通过。下一步开 PR 合入 main，随后开始 D4-03。
+**下一步**　在 `feat/d4-03-candidate-rebuild` 继续 [D4-03](docs/tasks/records/D4-03.md)。从 06c11fb 开工。下一步实现 CSV 保序候选重建。
 
 ## 换模型先核对
 
