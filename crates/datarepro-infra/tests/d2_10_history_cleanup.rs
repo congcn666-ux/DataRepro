@@ -247,13 +247,20 @@ fn f15_t03_history_filtering_missing_artifact_marking_and_cleanup_protection() {
     let stray_tmp = proj_dir
         .join("runs")
         .join(&run_diff.manifest.run_id)
-        .join("stale.json.tmp");
+        .join("compare_manifest.json.tmp");
+    let attachment = proj_dir.join("inputs").join("source.tmp");
+    fs::create_dir_all(attachment.parent().unwrap()).unwrap();
+    fs::write(&attachment, "original").unwrap();
+    let unrelated = stray_tmp.with_file_name("notes.tmp");
+    fs::write(&unrelated, "notes").unwrap();
     fs::write(&stray_tmp, "partial").unwrap();
     let tmp_prev = preview_cleanup(&reopened, &CleanupAction::RemoveTempFiles).unwrap();
     assert_eq!(tmp_prev.affected_paths.len(), 1);
     let tmp_exec = execute_cleanup(&reopened, &CleanupAction::RemoveTempFiles).unwrap();
     assert_eq!(tmp_exec.removed_paths.len(), 1);
     assert!(!stray_tmp.exists());
+    assert_eq!(tmp_exec.reclaimed_bytes, 7);
+    assert!(attachment.is_file() && unrelated.is_file());
     assert!(proj_dir
         .join("runs")
         .join(&run_diff.manifest.run_id)
@@ -272,6 +279,12 @@ fn f15_t03_history_filtering_missing_artifact_marking_and_cleanup_protection() {
     let purge_act = CleanupAction::PurgeRunArtifacts {
         run_id: run_diff.manifest.run_id.clone(),
     };
+    fs::write(&stray_tmp, "protected").unwrap();
+    assert!(execute_cleanup(&reopened, &CleanupAction::RemoveTempFiles)
+        .unwrap()
+        .removed_paths
+        .is_empty());
+    assert!(stray_tmp.is_file());
     let purge_prev = preview_cleanup(&reopened, &purge_act).unwrap();
     assert!(purge_prev.blocked);
     assert_eq!(purge_prev.referenced_case_ids, vec!["case_001".to_string()]);

@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d2-10-history-cleanup` 继续 [D2-10](docs/tasks/records/D2-10.md)。时间和版本边界已修正，待检查临时文件与案例保护，再做全量验证。
+**下一步**　在 `feat/d2-10-history-cleanup` 继续 [D2-10](docs/tasks/records/D2-10.md)。清理范围和唯一副本保护定向通过，待做全量回归。
 
 ## 换模型先核对
 

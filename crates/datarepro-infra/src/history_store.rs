@@ -1,11 +1,10 @@
 //! 项目运行历史索引、制品存在性校验与清理预览/保护（D2-10，覆盖 F01、F15-T03）。
 
-use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use chrono::Utc;
-use datarepro_core::lifecycle::RunOutcome;
+use datarepro_core::lifecycle::{RunOutcome, RunStatus};
 use rusqlite::{params, types::Value};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -112,6 +111,8 @@ pub enum HistoryError {
         run_id: String,
         case_ids: Vec<String>,
     },
+    #[error("运行尚未结束或目录不安全，无法清理: {0}")]
+    UnsafeRun(String),
     #[error("未找到运行 `{0}`")]
     RunNotFound(String),
     #[error("项目存储错误: {0}")]
@@ -358,8 +359,6 @@ pub fn preview_cleanup(
     project: &ProjectStore,
     action: &CleanupAction,
 ) -> Result<CleanupPreview, HistoryError> {
-    ensure_case_refs_table(project)?;
-
     match action {
         CleanupAction::ArchiveRun { run_id } => {
             let _ = project
@@ -377,7 +376,7 @@ pub fn preview_cleanup(
             })
         }
         CleanupAction::RemoveTempFiles => {
-            let tmp_files = collect_temp_files(project.root());
+            let tmp_files = collect_temp_files(project)?;
             let mut reclaimable = 0u64;
             let mut affected = Vec::new();
             for p in tmp_files {
@@ -395,9 +394,10 @@ pub fn preview_cleanup(
             })
         }
         CleanupAction::PurgeRunArtifacts { run_id } => {
-            let _ = project
-                .get_frozen_run(run_id)
-                .map_err(|_| HistoryError::RunNotFound(run_id.clone()))?;
+            let run = project.get_frozen_run(run_id)?;
+            if !terminal(&run.status) || !safe_run_dir(project.root(), run_id) {
+                return Err(HistoryError::UnsafeRun(run_id.clone()));
+            }
             let sole_cases = list_sole_copy_cases(project, run_id)?;
             let all_cases = list_referenced_cases(project, run_id)?;
             let candidates = collect_purgeable_run_files(project.root(), run_id);
@@ -421,7 +421,7 @@ pub fn preview_cleanup(
 
             Ok(CleanupPreview {
                 action: action.clone(),
-                deletes_files: true,
+                deletes_files: !blocked && !affected.is_empty(),
                 affected_paths: affected,
                 reclaimable_bytes: reclaimable,
                 referenced_case_ids: all_cases,
@@ -437,6 +437,11 @@ pub fn execute_cleanup(
     project: &ProjectStore,
     action: &CleanupAction,
 ) -> Result<CleanupExecutionResult, HistoryError> {
+    // 在重新预览与移除之间阻止另一连接更改案例引用。
+    let tx = rusqlite::Transaction::new_unchecked(
+        project.connection(),
+        rusqlite::TransactionBehavior::Immediate,
+    )?;
     let preview = preview_cleanup(project, action)?;
     if preview.blocked {
         if let CleanupAction::PurgeRunArtifacts { run_id } = action {
@@ -448,58 +453,43 @@ pub fn execute_cleanup(
         }
     }
 
-    match action {
-        CleanupAction::ArchiveRun { run_id } => {
-            project.archive_run(run_id)?;
-            Ok(CleanupExecutionResult {
-                action: action.clone(),
-                removed_paths: vec![],
-                reclaimed_bytes: 0,
-            })
-        }
-        CleanupAction::RemoveTempFiles => {
-            let mut removed = Vec::new();
-            let mut reclaimed = 0u64;
-            for rel in &preview.affected_paths {
-                let abs = project.root().join(rel);
-                if abs.exists() && abs.is_file() {
-                    let sz = fs::metadata(&abs).map(|m| m.len()).unwrap_or(0);
-                    fs::remove_file(&abs)?;
-                    reclaimed += sz;
-                    removed.push(rel.clone());
-                }
+    let mut result = CleanupExecutionResult {
+        action: action.clone(),
+        removed_paths: Vec::new(),
+        reclaimed_bytes: 0,
+    };
+    if let CleanupAction::ArchiveRun { run_id } = action {
+        project.archive_run(run_id)?;
+    } else {
+        for rel in preview.affected_paths {
+            let path = project.root().join(&rel);
+            let metadata = path.symlink_metadata()?;
+            if metadata.is_file() {
+                fs::remove_file(&path)?;
+                result.reclaimed_bytes += metadata.len();
+                result.removed_paths.push(rel);
             }
-            Ok(CleanupExecutionResult {
-                action: action.clone(),
-                removed_paths: removed,
-                reclaimed_bytes: reclaimed,
-            })
-        }
-        CleanupAction::PurgeRunArtifacts { .. } => {
-            let mut removed = Vec::new();
-            let mut reclaimed = 0u64;
-            for rel in &preview.affected_paths {
-                let abs = project.root().join(rel);
-                if abs.exists() && abs.is_file() {
-                    let sz = fs::metadata(&abs).map(|m| m.len()).unwrap_or(0);
-                    fs::remove_file(&abs)?;
-                    reclaimed += sz;
-                    removed.push(rel.clone());
-                }
-            }
-            Ok(CleanupExecutionResult {
-                action: action.clone(),
-                removed_paths: removed,
-                reclaimed_bytes: reclaimed,
-            })
         }
     }
+    tx.commit()?;
+    Ok(result)
+}
+
+fn has_table(project: &ProjectStore, name: &str) -> Result<bool, HistoryError> {
+    Ok(project.connection().query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
+        [name],
+        |r| r.get(0),
+    )?)
 }
 
 fn list_referenced_cases(
     project: &ProjectStore,
     run_id: &str,
 ) -> Result<Vec<String>, HistoryError> {
+    if !has_table(project, "case_artifact_refs")? {
+        return Ok(Vec::new());
+    }
     let mut stmt = project.connection().prepare(
         "SELECT DISTINCT case_id FROM case_artifact_refs WHERE run_id = ?1 ORDER BY case_id ASC",
     )?;
@@ -512,6 +502,9 @@ fn list_referenced_cases(
 }
 
 fn list_sole_copy_cases(project: &ProjectStore, run_id: &str) -> Result<Vec<String>, HistoryError> {
+    if !has_table(project, "case_artifact_refs")? {
+        return Ok(Vec::new());
+    }
     let mut stmt = project.connection().prepare(
         "SELECT DISTINCT case_id FROM case_artifact_refs
          WHERE run_id = ?1 AND is_sole_copy = 1
@@ -537,40 +530,55 @@ fn collect_purgeable_run_files(project_root: &Path, run_id: &str) -> Vec<PathBuf
         "diffs.sqlite-shm",
     ] {
         let p = run_dir.join(name);
-        if p.exists() && p.is_file() {
+        if p.symlink_metadata().is_ok_and(|m| m.is_file()) {
             files.push(p);
         }
     }
     files
 }
 
-fn collect_temp_files(project_root: &Path) -> Vec<PathBuf> {
-    let mut out = BTreeSet::new();
-    let runs_dir = project_root.join("runs");
-    if runs_dir.exists() {
-        walk_tmp(&runs_dir, &mut out);
-    }
-    let inputs_dir = project_root.join("inputs");
-    if inputs_dir.exists() {
-        walk_tmp(&inputs_dir, &mut out);
-    }
-    out.into_iter().collect()
+fn terminal(status: &str) -> bool {
+    RunStatus::parse(status).is_ok_and(|s| s.is_terminal())
 }
 
-fn walk_tmp(dir: &Path, out: &mut BTreeSet<PathBuf>) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            walk_tmp(&path, out);
-        } else if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-            if name.ends_with(".tmp") {
-                out.insert(path);
+fn safe_run_dir(root: &Path, id: &str) -> bool {
+    let runs = root.join("runs");
+    !id.is_empty()
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        && [runs.clone(), runs.join(id)].iter().all(|p| {
+            p.symlink_metadata()
+                .is_ok_and(|m| m.is_dir() && !m.is_symlink())
+        })
+}
+
+fn collect_temp_files(project: &ProjectStore) -> Result<Vec<PathBuf>, HistoryError> {
+    let mut stmt = project
+        .connection()
+        .prepare("SELECT run_id,status FROM runs ORDER BY run_id")?;
+    let mut rows = stmt.query([])?;
+    let mut files = Vec::new();
+    while let Some(row) = rows.next()? {
+        let id: String = row.get(0)?;
+        if !terminal(&row.get::<_, String>(1)?)
+            || !safe_run_dir(project.root(), &id)
+            || !list_sole_copy_cases(project, &id)?.is_empty()
+        {
+            continue;
+        }
+        for name in [
+            "compare_manifest.json.tmp",
+            "snapshot_left_manifest.json.tmp",
+            "snapshot_right_manifest.json.tmp",
+        ] {
+            let path = project.root().join("runs").join(&id).join(name);
+            if path.symlink_metadata().is_ok_and(|m| m.is_file()) {
+                files.push(path);
             }
         }
     }
+    Ok(files)
 }
 
 fn dir_disk_usage(dir: &Path) -> u64 {
@@ -580,7 +588,9 @@ fn dir_disk_usage(dir: &Path) -> u64 {
     let mut total = 0u64;
     for entry in entries.flatten() {
         let p = entry.path();
-        if p.is_dir() {
+        if p.is_symlink() {
+            continue;
+        } else if p.is_dir() {
             total += dir_disk_usage(&p);
         } else if let Ok(m) = fs::metadata(&p) {
             total += m.len();
