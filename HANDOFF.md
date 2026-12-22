@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d3-03-invocation-workspace` 继续 [D3-03](docs/tasks/records/D3-03.md)。先验证独立副本和摘要，再测试进程环境。尚未运行。
+**下一步**　在 `feat/d3-03-invocation-workspace` 继续 [D3-03](docs/tasks/records/D3-03.md)。工作区隔离与漂移拒绝 2 条通过，下一步准备最小环境并测试子进程。
 
 ## 换模型先核对
 
