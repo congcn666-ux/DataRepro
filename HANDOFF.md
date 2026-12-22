@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　D4-09 已在 `feat/d4-09-row-recheck` 验收，待 PR 合入 `main` 后开始 [D4-10](docs/tasks/D4.md#d4-10)。
+**下一步**　[D4-10](docs/tasks/records/D4-10.md) 已在 `feat/d4-10-event-recover` 验收。在 598d40b 全量回归通过。下一步开 PR 合入 main，随后从 main 开始 D4-11。
 
 ## 换模型先核对
 

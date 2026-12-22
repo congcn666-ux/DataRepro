@@ -15,6 +15,7 @@ pub mod mapping;
 pub mod profiler;
 pub mod project;
 pub mod reduce_budget;
+pub mod reduce_events;
 pub mod report;
 pub mod row_recheck;
 pub mod rules;
