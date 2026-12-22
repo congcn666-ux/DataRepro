@@ -206,6 +206,45 @@ impl Bridge {
                 response.request_id.clone_from(&req.request_id);
                 Ok(response)
             }
+            "query_history" => {
+                let filter: datarepro_infra::history_store::HistoryQueryFilter =
+                    serde_json::from_value(req.params.clone()).map_err(|_| "无效历史筛选")?;
+                let data = self.session.history(&filter)?;
+                let mut response = CommandEnvelope::ok("query_history", "已读取历史", &data);
+                response.request_id.clone_from(&req.request_id);
+                Ok(response)
+            }
+            "clone_run" => {
+                let run: RunRef =
+                    serde_json::from_value(req.params.clone()).map_err(|_| "缺少运行标识")?;
+                let data = self.session.clone_run(&run.run_id, "从历史复制")?;
+                let mut response = CommandEnvelope::ok("clone_run", "已复制运行草稿", &data);
+                response.request_id.clone_from(&req.request_id);
+                Ok(response)
+            }
+            "rebind_input" => {
+                #[derive(Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct Rebind {
+                    input_id: String,
+                    artifact_id: String,
+                }
+                let params: Rebind =
+                    serde_json::from_value(req.params.clone()).map_err(|_| "无效重选参数")?;
+                let path = self.selection.path(&params.artifact_id)?;
+                let data = self.session.rebind_input(&params.input_id, &path)?;
+                let mut response = CommandEnvelope::ok("rebind_input", "已重新绑定附件", &data);
+                response.request_id.clone_from(&req.request_id);
+                Ok(response)
+            }
+            "preview_cleanup" => {
+                let action: datarepro_infra::history_store::CleanupAction =
+                    serde_json::from_value(req.params.clone()).map_err(|_| "无效清理预览")?;
+                let data = self.session.preview_cleanup(&action)?;
+                let mut response = CommandEnvelope::ok("preview_cleanup", "已生成清理预览", &data);
+                response.request_id.clone_from(&req.request_id);
+                Ok(response)
+            }
             "archive_run" => {
                 let run: RunRef =
                     serde_json::from_value(req.params.clone()).map_err(|_| "缺少运行标识")?;
@@ -871,5 +910,60 @@ mod tests {
             .unwrap_err();
         assert!(err.contains("只读"));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn history_commands_reject_paths_and_require_open_project() {
+        let mut bridge = Bridge::new(Journal::open(std::path::Path::new(":memory:")).unwrap());
+        let req = |op: &str, params: Value| {
+            serde_json::from_value::<EnvelopeRequest>(json!({
+                "operation": op, "protocol": 1, "request_id": "hist", "params": params
+            }))
+            .unwrap()
+        };
+        assert!(bridge
+            .execute(&req("query_history", json!({})), None)
+            .unwrap_err()
+            .contains("尚未打开项目"));
+        bridge
+            .execute(&req("start_trial", json!({})), None)
+            .unwrap();
+        let history = bridge
+            .execute(&req("query_history", json!({})), None)
+            .unwrap()
+            .data
+            .unwrap();
+        assert_eq!(history.as_array().unwrap().len(), 0);
+        assert!(bridge
+            .execute(&req("clone_run", json!({"run_id": "run_missing"})), None)
+            .is_err());
+        assert!(bridge
+            .execute(
+                &req(
+                    "rebind_input",
+                    json!({"input_id": "inp_missing", "path": "C:/tmp/a.csv"})
+                ),
+                None
+            )
+            .is_err());
+        assert!(bridge
+            .execute(
+                &req(
+                    "rebind_input",
+                    json!({"input_id": "inp_missing", "artifact_id": "not-selected"})
+                ),
+                None
+            )
+            .unwrap_err()
+            .contains("未选择此制品"));
+        assert!(bridge
+            .execute(
+                &req(
+                    "preview_cleanup",
+                    json!({"action": "archive_run", "run_id": "run_missing"})
+                ),
+                None
+            )
+            .is_err());
     }
 }
