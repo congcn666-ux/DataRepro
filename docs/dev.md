@@ -77,3 +77,18 @@ Remove-Item -Recurse -Force $dst
 ```
 
 > 仓库严禁提交 `target/`、运行数据库、客户附件及私有日志，仅允许在 `tests/fixtures/synthetic/` 下存放经审核的合成样例。
+
+<a id="desktop"></a>
+## Windows 桌面工程
+
+在 Windows x64 交互会话中安装 MSVC C++ 工具、Windows SDK、Rust stable MSVC 与 rustfmt、Node 24、npm 和 WebView2。关闭已启动的开发窗口，保留本地 4444 和 4445 端口供驱动使用。在仓库根目录运行下列命令。
+
+```powershell
+powershell -NoProfile -File scripts/ci-desktop.ps1
+```
+
+脚本下载与 WebView2 版本一致的 Edge WebDriver，验证微软签名，安装 tauri-driver 2.2.0。首次运行需要联网。驱动保存在 desktop/artifacts。npm ci 按锁文件重建依赖，运行 Vitest、Rust 格式检查、类型检查、Vite 和 Tauri 调试构建。Selenium 启动真实 EXE，核对空项目状态，保存 desktop/artifacts/window.png，关闭后核对进程与空工作目录。桌面 Cargo.lock 位于 desktop/src-tauri，根目录引擎构建不依赖 Node。
+
+日常开发在 desktop 执行 `npm ci --ignore-scripts` 和 `npm run tauri -- dev`，关闭窗口退出。仅运行前端测试用 `npm test`。桌面冒烟使用嵌入前端的调试构建，未覆盖安装或卸载安装包。
+
+GitHub Actions 环境无法稳定获得 WebView2 调试端口。远端作业启用仅调试构建可用的 `smoke` 特性，真实窗口挂载后由 WebView2 读取页面内容并调用 Rust 断言，检查非零尺寸和正常退出。45 秒超时、错误退出、缺少成功标记或工作目录出现文件均失败。此路径不执行 Selenium，也不提供截图。本机交互测试保留独立驱动和截图。

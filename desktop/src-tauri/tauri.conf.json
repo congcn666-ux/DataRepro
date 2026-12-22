@@ -1,0 +1,27 @@
+{
+  "productName": "DataRepro",
+  "version": "0.1.0",
+  "identifier": "com.congcn.datarepro",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "DataRepro",
+        "width": 1120,
+        "height": 740,
+        "minWidth": 720,
+        "minHeight": 480,
+        "focus": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data:; object-src 'none'; frame-src 'none'"
+    }
+  },
+  "bundle": { "active": false, "icon": ["icons/icon.ico"] }
+}

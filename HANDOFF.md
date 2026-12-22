@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D5-09](docs/tasks/records/D5-09.md) 在 test/d5-09-acceptance，27 项技术复验通过。核对 PR 检查再合并，随后 D6-01。M2 待 E13。
+**下一步**　[D6-01](docs/tasks/records/D6-01.md) 在 feat/d6-01-desktop。核对 PR #35 的窗口自检和完整回归，回跑本机常规驱动。
 
 ## 换模型先核对
 

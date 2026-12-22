@@ -1,0 +1,19 @@
+:root {
+  font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  background: #f5f8fc;
+  color: #183153;
+}
+
+body { margin: 0; }
+main {
+  display: grid;
+  min-height: 100vh;
+  place-content: center;
+  justify-items: center;
+}
+h1 {
+  font-size: 2rem;
+  letter-spacing: -0.035em;
+  margin: 1.25rem 0 0.5rem;
+}
+p { color: #485e78; margin: 0; }
