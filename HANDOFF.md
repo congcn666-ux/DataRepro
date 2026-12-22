@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D6-01](docs/tasks/records/D6-01.md) 在 feat/d6-01-desktop。复核 PR #35 新的独立启动方式及完整回归。
+**下一步**　[D6-01](docs/tasks/records/D6-01.md) 在 feat/d6-01-desktop。核对 PR #35 的窗口自检和完整回归，回跑本机常规驱动。
 
 ## 换模型先核对
 
