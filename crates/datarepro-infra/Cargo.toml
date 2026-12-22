@@ -29,6 +29,10 @@ harness = false
 name = "d3_06_commit_manifest"
 harness = false
 
+[[test]]
+name = "d3_07_selfcheck"
+harness = false
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.101", features = [
     "Win32_Foundation", "Win32_Security", "Win32_System_JobObjects",

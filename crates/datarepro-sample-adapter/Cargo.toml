@@ -10,6 +10,14 @@ license.workspace = true
 name = "datarepro-sample-adapter"
 path = "src/main.rs"
 
+[[bin]]
+name = "datarepro-python-wrapper"
+path = "src/bin/python_wrapper.rs"
+
+[[bin]]
+name = "datarepro-java-wrapper"
+path = "src/bin/java_wrapper.rs"
+
 [dependencies]
 chrono.workspace = true
 datarepro-core.workspace = true
