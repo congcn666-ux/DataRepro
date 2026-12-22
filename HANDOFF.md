@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　D3-09 已在 `feat/d3-09-status-cancel` 验收。全量 98 条常规测试通过。下一步开 PR 合入 main，随后开始 D3-10。
+**下一步**　在 `feat/d3-10-m1-acceptance` 继续 [D3-10](docs/tasks/records/D3-10.md)。从 21201f8 开工。下一步把 CLI 与样例适配器安装到独立目录并核对版本命令。
 
 ## 换模型先核对
 
