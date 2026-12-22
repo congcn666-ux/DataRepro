@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D5-05](docs/tasks/records/D5-05.md) 验收记录已写入 `feat/d5-05-full-verify`。全量回归已通过。下一步开 PR 并合入 main，随后开始 D5-06。
+**下一步**　[D5-06](docs/tasks/records/D5-06.md) 已在 `feat/d5-06-verify-cli` 验收。全量回归通过。下一步开 PR 合入 main，随后开始 D5-07。
 
 ## 换模型先核对
 

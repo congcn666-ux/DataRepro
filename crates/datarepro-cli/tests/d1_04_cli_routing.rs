@@ -84,22 +84,12 @@ fn subprocess_unenabled_commands_fail_explicitly_without_waiting_for_stdin() {
         .stdin(Stdio::null())
         .args(["verify", "--json"])
         .output()
-        .expect("run unenabled verify");
+        .expect("run verify without required args");
 
     assert_eq!(out.status.code(), Some(2));
-    let stdout = String::from_utf8(out.stdout).unwrap();
-    assert_eq!(stdout.lines().count(), 1);
-    let parsed: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
-    assert_eq!(parsed["ok"], false);
-    assert_eq!(parsed["exit_code"], 2);
-    assert_eq!(parsed["command"], "verify");
-    assert!(parsed["summary"]
-        .as_str()
-        .unwrap()
-        .contains("尚未在当前版本开放"));
-
+    assert!(out.stdout.is_empty());
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("诊断:"));
+    assert!(stderr.contains("参数不适用"));
 }
 
 #[test]
