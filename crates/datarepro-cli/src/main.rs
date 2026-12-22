@@ -1,5 +1,7 @@
 //! DataRepro 命令行入口（不依赖桌面 WebView，遵循 F16 与 docs/04.md）。
 
+mod adapter;
+
 use std::ffi::OsString;
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -46,6 +48,11 @@ struct Cli {
 enum Commands {
     /// 显示引擎版本与协议基线
     Version,
+    /// 管理本机受信适配器
+    Adapter {
+        #[command(subcommand)]
+        action: adapter::AdapterCommand,
+    },
     /// 项目管理（初始化与打开）
     Project {
         #[command(subcommand)]
@@ -248,6 +255,7 @@ fn execute(args: &[OsString], stdout: &mut impl Write, stderr: &mut impl Write) 
 
     let envelope = match cli.command {
         None | Some(Commands::Version) => engine_info(),
+        Some(Commands::Adapter { action }) => action.handle(),
         Some(Commands::Project { action }) => handle_project(action),
         Some(Commands::Inspect(args)) => handle_inspect(args),
         Some(Commands::Compare(args)) => handle_compare(args),
