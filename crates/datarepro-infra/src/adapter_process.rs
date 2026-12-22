@@ -76,6 +76,7 @@ use std::{
     collections::BTreeMap,
     fs::File,
     io::Write,
+    path::Path,
     process::{Child, Stdio},
     thread,
     time::{Duration, Instant},
@@ -155,12 +156,20 @@ fn stopped(id: &str, category: ErrorCategory) -> AdapterDiagnostics {
     }
 }
 
+fn extra_cancelled(extra_cancel: Option<&Path>) -> io::Result<bool> {
+    match extra_cancel {
+        Some(path) => path.try_exists(),
+        None => Ok(false),
+    }
+}
+
 fn supervise(
     child: &mut Child,
     tree: &Tree,
     workspace: &InvocationWorkspace,
     start: Instant,
     limits: ProcessLimits,
+    extra_cancel: Option<&Path>,
     result: &mut ProcessResult,
 ) -> io::Result<()> {
     let stdout = child
@@ -181,7 +190,7 @@ fn supervise(
         let complete =
             status.is_some() && !tree.active()? && out.is_finished() && err.is_finished();
         if requested.is_none() {
-            let category = if cancel.try_exists()? {
+            let category = if cancel.try_exists()? || extra_cancelled(extra_cancel)? {
                 Some(ErrorCategory::Cancelled)
             } else if start.elapsed() >= limits.timeout {
                 Some(ErrorCategory::Timeout)
@@ -258,7 +267,19 @@ pub fn run_with_limits(
     reference: &AdapterRef,
     random_seed: u64,
     test_env: &BTreeMap<String, String>,
+    limits: ProcessLimits,
+) -> Result<ProcessResult, InvocationError> {
+    run_with_cancel(workspace, reference, random_seed, test_env, limits, None)
+}
+
+/// 与 `run_with_limits` 相同，同时监视运行级取消标记。
+pub fn run_with_cancel(
+    workspace: &InvocationWorkspace,
+    reference: &AdapterRef,
+    random_seed: u64,
+    test_env: &BTreeMap<String, String>,
     mut limits: ProcessLimits,
+    extra_cancel: Option<&Path>,
 ) -> Result<ProcessResult, InvocationError> {
     if workspace.root().join("QUARANTINED").try_exists()? {
         return Err(InvocationError::Invalid("工作区已隔离，禁止复用"));
@@ -289,7 +310,9 @@ pub fn run_with_limits(
             .to_std()
             .unwrap_or_default(),
     );
-    if workspace.root().join("cancel.request").try_exists()? {
+    if workspace.root().join("cancel.request").try_exists()?
+        || extra_cancel.is_some_and(|path| path.is_file())
+    {
         result.failure = Some(stopped(id, ErrorCategory::Cancelled));
     } else if limits.timeout.is_zero() {
         result.failure = Some(stopped(id, ErrorCategory::Timeout));
@@ -303,9 +326,15 @@ pub fn run_with_limits(
             }
             Ok((mut child, tree)) => {
                 result.pid = Some(child.id());
-                if let Err(err) =
-                    supervise(&mut child, &tree, workspace, start, limits, &mut result)
-                {
+                if let Err(err) = supervise(
+                    &mut child,
+                    &tree,
+                    workspace,
+                    start,
+                    limits,
+                    extra_cancel,
+                    &mut result,
+                ) {
                     let _ = tree.stop(&mut child);
                     result.quarantined = true;
                     let _ = File::create_new(workspace.root().join("QUARANTINED"));

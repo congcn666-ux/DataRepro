@@ -74,9 +74,9 @@ enum Commands {
     /// 对修复版执行小样本与全量复测（D5-06 开放）
     Verify(StubArgs),
     /// 查询运行状态与历史摘要（D3-09 开放）
-    Status(StubArgs),
+    Status(RunCliArgs),
     /// 请求取消活动运行（D3-09 开放）
-    Cancel(StubArgs),
+    Cancel(RunCliArgs),
 }
 
 #[derive(Debug, Subcommand)]
@@ -188,6 +188,9 @@ struct CompareCliArgs {
     /// 请求自动约简（离线双快照模式显式禁用，传入将返回退出码 2）
     #[arg(long, default_value_t = false)]
     reduce: bool,
+    /// 双导入单侧超时毫秒数（默认 30000）
+    #[arg(long, default_value_t = 30_000)]
+    timeout_ms: u64,
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -236,6 +239,16 @@ struct ReportCliArgs {
 }
 
 #[derive(Debug, Args)]
+struct RunCliArgs {
+    /// 项目目录路径
+    #[arg(long)]
+    project: PathBuf,
+    /// 目标运行 ID
+    #[arg(long)]
+    run_id: String,
+}
+
+#[derive(Debug, Args)]
 struct StubArgs {
     /// 透传参数（当前尚未开放，仅用于准确拦截并返回未启用提示）
     #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
@@ -278,8 +291,8 @@ fn execute(args: &[OsString], stdout: &mut impl Write, stderr: &mut impl Write) 
         Some(Commands::Reduce(_)) => not_enabled("reduce", "D4-11"),
         Some(Commands::Case(_)) => not_enabled("case", "D5-03"),
         Some(Commands::Verify(_)) => not_enabled("verify", "D5-06"),
-        Some(Commands::Status(_)) => not_enabled("status", "D3-09"),
-        Some(Commands::Cancel(_)) => not_enabled("cancel", "D3-09"),
+        Some(Commands::Status(args)) => handle_status(args),
+        Some(Commands::Cancel(args)) => handle_cancel(args),
     };
 
     emit_envelope(&envelope, cli.json, cli.events, stdout, stderr)
@@ -427,6 +440,7 @@ fn handle_compare(args: CompareCliArgs) -> CommandEnvelope {
             baseline_label: args.baseline_label,
             candidate_label: args.candidate_label,
             request_reduce: args.reduce,
+            timeout_ms: args.timeout_ms,
         };
         return finish_compare(run_dual_import_compare(&req));
     }
@@ -493,6 +507,58 @@ fn finish_compare(
             fail.category,
             fail.summary,
             fail.detail,
+            false,
+        ),
+    }
+}
+
+fn handle_status(args: RunCliArgs) -> CommandEnvelope {
+    match datarepro_infra::run_control::query_run_status(&args.project, &args.run_id) {
+        Ok(report) => CommandEnvelope::ok(
+            "status",
+            format!(
+                "运行 {} 状态={} 结论={} 失败侧={}",
+                report.run_id,
+                report.status,
+                report.outcome,
+                if report.failed_sides.is_empty() {
+                    "无".into()
+                } else {
+                    report.failed_sides.join(",")
+                }
+            ),
+            &report,
+        ),
+        Err(err) => CommandEnvelope::err(
+            "status",
+            ExitCode::InvalidInput,
+            ErrorCategory::InvalidInput,
+            err.to_string(),
+            None,
+            false,
+        ),
+    }
+}
+
+fn handle_cancel(args: RunCliArgs) -> CommandEnvelope {
+    match datarepro_infra::run_control::request_run_cancel(&args.project, &args.run_id) {
+        Ok(report) => CommandEnvelope::ok(
+            "cancel",
+            if report.unchanged {
+                format!("运行 {} 已结束，保持 {}", report.run_id, report.status)
+            } else if report.accepted {
+                format!("已请求取消运行 {}", report.run_id)
+            } else {
+                format!("运行 {} 的取消请求已存在", report.run_id)
+            },
+            &report,
+        ),
+        Err(err) => CommandEnvelope::err(
+            "cancel",
+            ExitCode::InvalidInput,
+            ErrorCategory::InvalidInput,
+            err.to_string(),
+            None,
             false,
         ),
     }

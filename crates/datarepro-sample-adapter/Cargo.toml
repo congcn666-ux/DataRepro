@@ -18,6 +18,10 @@ path = "src/bin/python_wrapper.rs"
 name = "datarepro-java-wrapper"
 path = "src/bin/java_wrapper.rs"
 
+[[bin]]
+name = "datarepro-s3-adapter"
+path = "src/bin/datarepro-s3-adapter.rs"
+
 [dependencies]
 chrono.workspace = true
 datarepro-core.workspace = true
