@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d4-08-budget-checkpoint` 继续 [D4-08](docs/tasks/records/D4-08.md)。预算、取消与最佳副本校验已通过全量回归，下一步验收并开 PR。
+**下一步**　D4-08 已在 `feat/d4-08-budget-checkpoint` 验收，待 PR 合入 `main` 后开始 [D4-09](docs/tasks/D4.md#d4-09)。
 
 ## 换模型先核对
 
