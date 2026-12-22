@@ -37,13 +37,36 @@ pub struct CacheStats {
 }
 
 /// 当次约简的候选缓存。
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct CandidateCache {
     entries: BTreeMap<CacheKey, CandidateVerdictKind>,
     stats: CacheStats,
+    enabled: bool,
+}
+
+impl Default for CandidateCache {
+    fn default() -> Self {
+        Self {
+            entries: BTreeMap::new(),
+            stats: CacheStats::default(),
+            enabled: true,
+        }
+    }
 }
 
 impl CandidateCache {
+    /// 关闭缓存后每次判定都实际执行，且不写入条目。
+    pub fn disabled() -> Self {
+        Self {
+            enabled: false,
+            ..Self::default()
+        }
+    }
+
+    pub fn enabled(&self) -> bool {
+        self.enabled
+    }
+
     pub fn stats(&self) -> CacheStats {
         self.stats
     }
@@ -64,7 +87,7 @@ impl CandidateCache {
             scope: scope.clone(),
             rows: rows.to_vec(),
         };
-        if !bypass {
+        if self.enabled && !bypass {
             if let Some(cached) = self.entries.get(&key).copied() {
                 self.stats.cache_hits += 1;
                 return cached;
@@ -72,10 +95,12 @@ impl CandidateCache {
         }
         let (verdict, launches) = run();
         self.stats.process_launches += launches;
-        if matches!(
-            verdict,
-            CandidateVerdictKind::Hit | CandidateVerdictKind::Miss
-        ) {
+        if self.enabled
+            && matches!(
+                verdict,
+                CandidateVerdictKind::Hit | CandidateVerdictKind::Miss
+            )
+        {
             self.entries.insert(key, verdict);
         }
         verdict

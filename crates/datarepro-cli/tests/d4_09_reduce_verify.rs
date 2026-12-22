@@ -280,6 +280,7 @@ fn s1_reduces_to_rows_44_and_799_and_replays_stably() {
             csv_options: CsvReadOptions::default(),
         },
         budget: ReduceBudget::default(),
+        cache_enabled: true,
     })
     .unwrap();
     restore_work_inputs(&dual, &root.join("s1.csv"));

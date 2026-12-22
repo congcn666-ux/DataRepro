@@ -73,3 +73,24 @@ fn seed_or_rule_change_unknown_and_recheck_must_rerun() {
     assert_eq!(stats.cache_hits, 0);
     assert_eq!(stats.process_launches, 12);
 }
+
+#[test]
+fn disabled_cache_never_reuses_or_hits() {
+    let mut cache = CandidateCache::disabled();
+    let scope = scope();
+    assert!(!cache.enabled());
+    let mut launches = 0;
+    cache.judge(&scope, &[2, 5], false, || {
+        launches += 1;
+        (CandidateVerdictKind::Hit, 2)
+    });
+    cache.judge(&scope, &[2, 5], false, || {
+        launches += 1;
+        (CandidateVerdictKind::Hit, 2)
+    });
+    assert_eq!(launches, 2);
+    let stats = cache.stats();
+    assert_eq!(stats.logical_judgments, 2);
+    assert_eq!(stats.cache_hits, 0);
+    assert_eq!(stats.process_launches, 4);
+}

@@ -301,6 +301,9 @@ struct ReduceCliArgs {
     /// 约简工作目录
     #[arg(long, default_value = "reduce-work")]
     work_dir: PathBuf,
+    /// 关闭候选缓存，每次判定都实际运行导入器
+    #[arg(long)]
+    no_cache: bool,
 }
 
 #[derive(Debug, Args)]
@@ -656,6 +659,7 @@ fn handle_reduce(
         },
         strategy: args.strategy,
         work_dir: args.work_dir,
+        cache_enabled: !args.no_cache,
     };
     match datarepro_infra::reduce_public::run_public_reduce(&req) {
         Ok(report) => {

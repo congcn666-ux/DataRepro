@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D4-14](docs/tasks/records/D4-14.md) 在 `feat/d4-14-stage-acceptance`。S3 已补 drift 与 uncommitted。下一步关闭缓存并公开实测次数与状态分类，再写阶段验收测试。D4-13 仍待启用。
+**下一步**　[D4-14](docs/tasks/records/D4-14.md) 在 `feat/d4-14-stage-acceptance`。S3 故障与 `--no-cache` 实测次数已接入。下一步写阶段验收测试：S1 重放到精简表、S3 未知与未命中分离、部分完成不得标已验证。D4-13 仍待启用。
 
 ## 换模型先核对
 
