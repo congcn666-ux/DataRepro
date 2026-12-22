@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d3-05-process-tree` 继续 [D3-05](docs/tasks/records/D3-05.md)。隔离标记已测，下一步全量回归、开 PR 并验收合并。
+**下一步**　[D3-05](docs/tasks/records/D3-05.md) 在 `feat/d3-05-process-tree` 通过本地验收（89 条常规测试、进程树与隔离场景、格式及严格 Clippy）。核对合入后从 main 开始 [D3-06](docs/tasks/D3.md#d3-06)。
 
 ## 换模型先核对
 
