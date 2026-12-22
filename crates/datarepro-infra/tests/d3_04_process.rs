@@ -27,6 +27,28 @@ fn probe(path: &Path) {
     .unwrap();
     match request.profile_ref.as_str() {
         "quiet" => (),
+        #[cfg(windows)]
+        "tree_timeout" | "tree_cancel" | "parent_exits" => {
+            let mut sleeper = Command::new(env::current_exe().unwrap())
+                .arg("--sleeper")
+                .spawn()
+                .unwrap();
+            fs::write(
+                "tree.tmp",
+                serde_json::to_vec(&[process::id(), sleeper.id()]).unwrap(),
+            )
+            .unwrap();
+            fs::rename("tree.tmp", "tree.json").unwrap();
+            if request.profile_ref == "parent_exits" {
+                for _ in 0..200 {
+                    if Path::new("observed").exists() {
+                        return;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+            }
+            sleeper.wait().unwrap();
+        }
         "cooperate" => {
             while !Path::new("cancel.request").exists() {
                 std::thread::sleep(std::time::Duration::from_millis(5));
@@ -50,6 +72,107 @@ fn probe(path: &Path) {
         }
         _ => panic!("未知测试场景"),
     }
+}
+
+#[cfg(windows)]
+fn verify_tree(
+    root: &Path,
+    inputs: &FrozenInputs,
+    pin: &datarepro_infra::adapter_registry::AdapterRef,
+    csv: &Path,
+) {
+    use std::{
+        os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
+        thread,
+        time::{Duration as Span, Instant},
+    };
+    use windows_sys::Win32::{
+        Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT},
+        System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE},
+    };
+    let mut control = Command::new(env::current_exe().unwrap())
+        .arg("--sleeper")
+        .spawn()
+        .unwrap();
+    for scenario in ["tree_timeout", "tree_cancel", "parent_exits"] {
+        let w = inputs
+            .prepare(root, scenario, Utc::now() + Duration::seconds(30))
+            .unwrap();
+        let limits = ProcessLimits {
+            timeout: Span::from_millis(if scenario == "tree_cancel" {
+                5000
+            } else {
+                1200
+            }),
+            grace: Span::from_millis(150),
+        };
+        thread::scope(|scope| {
+            let runner =
+                scope.spawn(|| run_with_limits(&w, pin, 42, &Default::default(), limits).unwrap());
+            let start = Instant::now();
+            let pids = w.root().join("work/tree.json");
+            while !pids.exists() {
+                assert!(start.elapsed() < Span::from_secs(5) && !runner.is_finished());
+                thread::sleep(Span::from_millis(5));
+            }
+            let ids: [u32; 2] = serde_json::from_slice(&fs::read(pids).unwrap()).unwrap();
+            let handles = ids.map(|id| {
+                // SAFETY: 仅持有本次探针进程的等待权限，不通过 PID 结束进程。
+                unsafe {
+                    let raw = OpenProcess(PROCESS_SYNCHRONIZE, 0, id);
+                    assert!(!raw.is_null());
+                    let handle = OwnedHandle::from_raw_handle(raw);
+                    assert_eq!(WaitForSingleObject(raw, 0), WAIT_TIMEOUT);
+                    handle
+                }
+            });
+            assert!(control.try_wait().unwrap().is_none());
+            fs::write(w.root().join("work/observed"), b"").unwrap();
+            if scenario == "tree_cancel" {
+                assert!(w.request_cancel().unwrap());
+                assert!(!w.request_cancel().unwrap());
+            }
+            let result = runner.join().unwrap();
+            for handle in handles {
+                // SAFETY: 两个句柄都在进程存活时取得，直到等待完成才关闭。
+                assert_eq!(
+                    unsafe { WaitForSingleObject(handle.as_raw_handle(), 1000) },
+                    WAIT_OBJECT_0
+                );
+            }
+            assert_eq!(result.pid, Some(ids[0]));
+            assert!(result.forced && !result.quarantined);
+            assert!(w.root().join("work/cancel.request").is_file());
+            assert!(result.elapsed_ms >= 150 && result.elapsed_ms < 4000);
+            assert_eq!(
+                result.failure.unwrap().category,
+                if scenario == "tree_cancel" {
+                    ErrorCategory::Cancelled
+                } else {
+                    ErrorCategory::Timeout
+                }
+            );
+            if scenario == "parent_exits" {
+                assert_eq!(result.exit_code, Some(0));
+            }
+            assert!(!w.request_cancel().unwrap());
+            assert!(run_adapter(&w, pin, 42, &Default::default()).is_err());
+            assert!(control.try_wait().unwrap().is_none());
+            println!(
+                "{scenario} {} tree={ids:?} stopped control={} alive elapsed={}ms",
+                result.invocation_id,
+                control.id(),
+                result.elapsed_ms
+            );
+        });
+        fs::set_permissions(
+            &w.request().input_path,
+            csv.metadata().unwrap().permissions(),
+        )
+        .unwrap();
+    }
+    control.kill().unwrap();
+    control.wait().unwrap();
 }
 
 fn driver() {
@@ -77,6 +200,8 @@ fn driver() {
     fs::write(&seed, b"fixed").unwrap();
     fs::create_dir(root.join("work")).unwrap();
     let inputs = FrozenInputs::freeze(&csv, &seed).unwrap();
+    #[cfg(windows)]
+    verify_tree(&root, &inputs, &pin, &csv);
     assert_eq!(ProcessLimits::default().timeout.as_secs(), 30);
     for mode in ["pre_cancel", "expired", "cooperate"] {
         let w = inputs
@@ -185,6 +310,10 @@ fn driver() {
 
 fn main() {
     let args: Vec<_> = env::args_os().skip(1).collect();
+    if args.first().is_some_and(|v| v == "--sleeper") {
+        std::thread::sleep(std::time::Duration::from_secs(15));
+        return;
+    }
     if args.first().is_some_and(|v| v == "--request") {
         assert_eq!(args.len(), 2);
         return probe(Path::new(&args[1]));
