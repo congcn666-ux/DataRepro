@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D6-01](docs/tasks/records/D6-01.md) 在 feat/d6-01-desktop，先固定 desktop 前端、测试和锁文件，再接入 Tauri 2 与 Windows 驱动。
+**下一步**　[D6-01](docs/tasks/records/D6-01.md) 在 feat/d6-01-desktop。前端构建和挂载测试通过。下一步接入 src-tauri 并验证 Windows 启动。
 
 ## 换模型先核对
 
