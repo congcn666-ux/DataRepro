@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d3-01-adapter-registry` 继续 [D3-01](docs/tasks/records/D3-01.md)。CLI 登记和校验测试通过，待全量回归和使用说明。
+**下一步**　在 `feat/d3-01-adapter-registry` 继续 [D3-01](docs/tasks/records/D3-01.md)。只读校验和伪造指纹反例通过，下一步全量验证与文档。
 
 ## 换模型先核对
 

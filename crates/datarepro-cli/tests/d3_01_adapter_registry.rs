@@ -41,6 +41,7 @@ fn only_local_registration_can_resolve_a_project_reference() {
     )
     .unwrap();
     run(&check, 2);
+    assert!(!user.exists(), "只读核对不能创建登记库");
     let register = |env: &str, code| {
         run(
             &[
@@ -75,6 +76,10 @@ fn only_local_registration_can_resolve_a_project_reference() {
     let mut reference = info["reference"].clone();
     fs::write(&pin, reference.to_string()).unwrap();
     assert_eq!(run(&check, 0)["data"], *info);
+    let mut forged = reference.clone();
+    forged["fingerprint"] = json!("wrong");
+    fs::write(&pin, forged.to_string()).unwrap();
+    run(&check, 2);
     reference["executable"] = json!("adapter.exe");
     fs::write(&pin, reference.to_string()).unwrap();
     run(&check, 2);

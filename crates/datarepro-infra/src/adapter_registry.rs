@@ -149,7 +149,7 @@ pub struct AdapterRegistry(Connection);
 
 impl AdapterRegistry {
     /// 不接受项目传入的注册库位置，也不回退到当前目录。
-    pub fn open_user() -> Result<Self, RegistryError> {
+    fn user_dir() -> Result<PathBuf, RegistryError> {
         #[cfg(windows)]
         let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
         #[cfg(not(windows))]
@@ -161,7 +161,21 @@ impl AdapterRegistry {
         let base = base
             .filter(|p| p.is_absolute())
             .ok_or(RegistryError::Invalid("未找到用户应用数据目录"))?;
-        Self::open(&base.join("DataRepro"))
+        Ok(base.join("DataRepro"))
+    }
+
+    pub fn open_user() -> Result<Self, RegistryError> {
+        Self::open(&Self::user_dir()?)
+    }
+
+    /// 检查外来项目时绝不创建目录、数据库或表。
+    pub fn resolve_user(reference: &AdapterRef) -> Result<VerifiedAdapter, RegistryError> {
+        let path = Self::user_dir()?.join("trusted-adapters.sqlite");
+        if !path.try_exists()? {
+            return Err(RegistryError::Unknown);
+        }
+        let db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        Self(db).resolve(reference)
     }
 
     fn open(dir: &Path) -> Result<Self, RegistryError> {

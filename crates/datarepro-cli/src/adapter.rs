@@ -78,7 +78,7 @@ impl AdapterCommand {
                 let pin: AdapterRef = serde_json::from_slice(&bytes).map_err(|_| {
                     RegistryError::Invalid("引用文件仅接受 alias、revision、fingerprint")
                 })?;
-                Ok(AdapterRegistry::open_user()?.resolve(&pin)?.registration)
+                Ok(AdapterRegistry::resolve_user(&pin)?.registration)
             }
         }
     }
