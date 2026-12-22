@@ -414,6 +414,7 @@ dependencies = [
  "sha2",
  "thiserror",
  "uuid",
+ "windows-sys",
  "zip 2.6.1",
 ]
 

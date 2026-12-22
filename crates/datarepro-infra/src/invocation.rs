@@ -211,6 +211,9 @@ impl InvocationWorkspace {
         random_seed: u64,
         test_env: &BTreeMap<String, String>,
     ) -> Result<Command, InvocationError> {
+        if self.root.join("QUARANTINED").try_exists()? {
+            return Err(InvocationError::Invalid("工作区已隔离，禁止复用"));
+        }
         let adapter = AdapterRegistry::resolve_user(reference)?;
         let spec = &adapter.registration.spec;
         if !spec.supports_reset {
