@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D5-04](docs/tasks/records/D5-04.md) 在 `feat/d5-04-quick-verify`。D5-03 已合入 main `7005dcc`。下一步实现快速验证判定，区分目标消失、正向预期失败和未执行全量。
+**下一步**　[D5-04](docs/tasks/records/D5-04.md) 在 `feat/d5-04-quick-verify`。快速验证判定已通过。下一步接入真实案例重读、空导入 C 与正确 C 的精简样本验证。
 
 ## 换模型先核对
 
