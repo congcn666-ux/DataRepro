@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　D3-10 已在 `feat/d3-10-m1-acceptance` 验收。全量 99 条常规测试通过。下一步开 PR 合入 main，随后开始 D4-01。
+**下一步**　在 `feat/d4-01-source-trace` 继续 [D4-01](docs/tasks/records/D4-01.md)。从 6d7491b 开工。下一步让快照记录保留全部来源行。
 
 ## 换模型先核对
 
