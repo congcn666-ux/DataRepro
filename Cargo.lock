@@ -422,6 +422,7 @@ dependencies = [
 name = "datarepro-sample-adapter"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "datarepro-core",
  "datarepro-infra",
  "rusqlite",

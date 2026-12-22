@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d3-06-commit-manifest` 继续 [D3-06](docs/tasks/records/D3-06.md)。合成清单与发布已通过，下一步用样例适配器 A 做真实提交验收，再全量回归。
+**下一步**　在 `feat/d3-06-commit-manifest` 继续 [D3-06](docs/tasks/records/D3-06.md)。样例 A 真实提交已验收，下一步全量回归、开 PR 并合并。
 
 ## 换模型先核对
 
