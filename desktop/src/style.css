@@ -57,3 +57,12 @@ button:disabled { opacity: 0.6; }
 .history ul { list-style: none; padding: 0; margin: 0 0 0.75rem; }
 .history li { margin: 0.35rem 0; }
 [role="note"] { margin-top: 0.75rem; }
+.inspect {
+  width: min(42rem, 100%);
+  margin-top: 1.75rem;
+  text-align: left;
+}
+.inspect h2 { font-size: 1.1rem; margin: 0 0 0.75rem; }
+.inspect select { margin-left: 0.4rem; font: inherit; }
+.inspect-result { margin-top: 0.75rem; }
+.inspect-result ul, .inspect-result ol { padding-left: 1.2rem; }

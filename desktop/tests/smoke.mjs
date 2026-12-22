@@ -61,10 +61,24 @@ try {
   await driver.wait(async () => (await driver.findElement(By.css('[role="note"]')).getText()).includes("历史未改"), 10000);
   await driver.findElement(By.xpath("//button[text()='预览清理']")).click();
   await driver.wait(async () => (await driver.findElement(By.css('[role="note"]')).getText()) === "归档预览不删除文件", 10000);
+  await driver.findElement(By.xpath("//button[text()='检查左侧样本']")).click();
+  await driver.wait(async () => (await driver.findElement(By.css(".inspect")).getText()).includes("s0_left.csv"), 10000);
+  await driver.findElement(By.xpath("//button[text()='采样预览']")).click();
+  await driver.wait(async () => {
+    const alerts = await driver.findElements(By.css('[role="alert"]'));
+    if (alerts.length) throw new Error(await alerts[0].getText());
+    const results = await driver.findElements(By.css(".inspect-result"));
+    return results.length > 0 && (await results[0].getText()).includes("采样预览");
+  }, 15000);
+  assert.match(await driver.findElement(By.css(".inspect-result")).getText(), /10 行/);
   assert.equal(instances().length, 1);
+  await driver.executeScript("document.querySelector('.inspect-result').scrollIntoView({block:'center'})");
   const png = Buffer.from(await driver.takeScreenshot(), "base64");
   writeFileSync(resolve(out, "window.png"), png);
   console.log("WebView2", png.readUInt32BE(16), png.readUInt32BE(20));
+  await driver.findElement(By.xpath("//button[text()='检查右侧样本']")).click();
+  await driver.wait(async () => (await driver.findElement(By.css(".inspect")).getText()).includes("s0_right_reordered.csv"), 10000);
+  assert.equal((await driver.findElements(By.css(".inspect-result"))).length, 0);
   await driver.quit();
   driver = undefined;
   for (let i = 0; i < 20 && instances().length; i++) await delay(250);

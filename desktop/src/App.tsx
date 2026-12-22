@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { dispatch } from "./progress";
+import { dispatch, RunFeed } from "./progress";
 
 type ProjectMeta = {
   project_id: string;
@@ -38,6 +38,36 @@ type CleanupPreview = {
   block_reason?: string;
 };
 
+type ColumnRisk = {
+  column_name: string;
+  has_mixed_types: boolean;
+  first_mixed_row?: number | null;
+  leading_zero_count: number;
+  first_leading_zero_row?: number | null;
+  ambiguous_date_count: number;
+  first_ambiguous_date_row?: number | null;
+};
+
+type PreviewRow = {
+  logical_row: number;
+  physical_start_row: number;
+  kinds: string[];
+};
+
+type Blocker = { kind: string; location: string; detail: string };
+
+type InspectResult = {
+  ok?: boolean;
+  summary?: string;
+  scanned_rows?: number;
+  column_count?: number;
+  sampled?: boolean;
+  input_digest?: string;
+  columns?: ColumnRisk[];
+  preview_rows?: PreviewRow[];
+  blockers?: Blocker[];
+};
+
 const modeLabel = (mode?: string) =>
   mode === "dual_import" ? "双导入" : mode === "snapshot_only" ? "双快照" : "";
 
@@ -52,6 +82,11 @@ export function App() {
   const [includeArchived, setIncludeArchived] = useState(false);
   const [selected, setSelected] = useState("");
   const [notice, setNotice] = useState("");
+  const [trial, setTrial] = useState(false);
+  const [artifact, setArtifact] = useState<{ artifact_id: string; file_name: string } | null>(null);
+  const [delimiter, setDelimiter] = useState(",");
+  const [inspectProgress, setInspectProgress] = useState("");
+  const [inspect, setInspect] = useState<InspectResult | null>(null);
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -76,6 +111,7 @@ export function App() {
     setStatus(`已打开 ${name}${mode ? ` · ${mode}` : ""}${flags.length ? ` · ${flags.join(" · ")}` : ""}`);
     setOpened(true);
     setReadonly(Boolean("readonly" in meta && meta.readonly));
+    setTrial(Boolean(("trial" in meta && meta.trial) || extra === "试用"));
   }
 
   async function loadHistory(nextVersion = version, archived = includeArchived) {
@@ -90,9 +126,39 @@ export function App() {
   async function openAndLoad(meta: ProjectMeta | ProjectStatus, extra = "") {
     show(meta, extra);
     setNotice("");
+    setArtifact(null);
+    setInspect(null);
+    setInspectProgress("");
     await loadHistory("", false);
     setVersion("");
     setIncludeArchived(false);
+  }
+
+  async function chooseInput(next: { artifact_id: string; file_name: string }) {
+    setArtifact(next);
+    setInspect(null);
+    setInspectProgress("");
+  }
+
+  async function runInspect(full: boolean) {
+    if (!artifact) throw new Error("请先选择输入");
+    setInspect(null);
+    setInspectProgress(full ? "正在全量扫描" : "正在采样预览");
+    const started = await dispatch<{ run_id: string }>("inspect", {
+      artifact_id: artifact.artifact_id, full_scan: full, delimiter,
+    });
+    const feed = new RunFeed(started.run_id, event => setInspectProgress(event.stage), error => {
+      throw error instanceof Error ? error : new Error("检查进度中断");
+    });
+    await feed.subscribe();
+    for (let i = 0; i < 200 && feed.exitCode === undefined; i++) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+      await feed.refresh();
+    }
+    feed.close();
+    if (feed.exitCode === undefined) throw new Error("检查未在时限内结束");
+    setInspect(await dispatch<InspectResult>("inspect_result", { run_id: started.run_id }));
+    setInspectProgress(feed.exitCode === 0 ? "检查完成" : "检查未通过");
   }
 
   const current = history.find(row => row.run_id === selected);
@@ -201,6 +267,78 @@ export function App() {
             })}>重新选择附件</button>
           ))}
           {notice ? <p role="note">{notice}</p> : null}
+        </section>
+      ) : null}
+      {opened ? (
+        <section className="inspect" aria-label="输入预检">
+          <h2>输入预检</h2>
+          <div className="actions">
+            <button disabled={busy} onClick={() => run(async () => {
+              await chooseInput(await dispatch("pick_input", {}));
+            })}>选择输入</button>
+            {trial ? (
+              <>
+                <button disabled={busy} onClick={() => run(async () => {
+                  await chooseInput(await dispatch("register_trial_input", { side: "left" }));
+                })}>检查左侧样本</button>
+                <button disabled={busy} onClick={() => run(async () => {
+                  await chooseInput(await dispatch("register_trial_input", { side: "right" }));
+                })}>检查右侧样本</button>
+              </>
+            ) : null}
+          </div>
+          <label>
+            分隔符
+            <select value={delimiter} onChange={event => setDelimiter(event.target.value)}>
+              <option value=",">逗号</option>
+              <option value=";">分号</option>
+              <option value="tab">制表符</option>
+              <option value="|">竖线</option>
+            </select>
+          </label>
+          {artifact ? <p>当前输入 {artifact.file_name}</p> : <p>尚未选择输入</p>}
+          <div className="actions">
+            <button disabled={busy || !artifact} onClick={() => run(() => runInspect(false))}>采样预览</button>
+            <button disabled={busy || !artifact} onClick={() => run(() => runInspect(true))}>全量扫描</button>
+          </div>
+          {inspectProgress ? <p className="inspect-progress">{inspectProgress}</p> : null}
+          {inspect ? (
+            <div className="inspect-result">
+              {inspect.ok === false ? (
+                <>
+                  <p>{inspect.summary ?? "检查未通过"}</p>
+                  <ul>
+                    {(inspect.blockers ?? []).map(blocker => (
+                      <li key={`${blocker.kind}-${blocker.location}`}>
+                        {blocker.kind} · {blocker.location} · {blocker.detail}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : (
+                <>
+                  <p>{inspect.sampled ? "采样预览" : "全量扫描"} · {inspect.scanned_rows} 行 · {inspect.column_count} 列</p>
+                  <ul>
+                    {(inspect.columns ?? []).map(column => (
+                      <li key={column.column_name}>
+                        {column.column_name}
+                        {column.has_mixed_types ? ` · 混合类型，首行 ${column.first_mixed_row}` : ""}
+                        {column.leading_zero_count ? ` · 前导零，首行 ${column.first_leading_zero_row}` : ""}
+                        {column.ambiguous_date_count ? ` · 歧义日期，首行 ${column.first_ambiguous_date_row}` : ""}
+                      </li>
+                    ))}
+                  </ul>
+                  <ol>
+                    {(inspect.preview_rows ?? []).map(row => (
+                      <li key={row.logical_row}>
+                        逻辑行 {row.logical_row} · 物理行 {row.physical_start_row} · {row.kinds.join("/")}
+                      </li>
+                    ))}
+                  </ol>
+                </>
+              )}
+            </div>
+          ) : null}
         </section>
       ) : null}
     </main>

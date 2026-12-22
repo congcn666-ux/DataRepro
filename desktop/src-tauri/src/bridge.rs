@@ -269,6 +269,29 @@ impl Bridge {
                 response.request_id.clone_from(&req.request_id);
                 Ok(response)
             }
+            "register_trial_input" => {
+                #[derive(Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct TrialSide {
+                    side: String,
+                }
+                let params: TrialSide =
+                    serde_json::from_value(req.params.clone()).map_err(|_| "无效试用输入")?;
+                let path = self.session.trial_input_path(&params.side)?;
+                let file_name = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .ok_or("无法读取试用文件名")?
+                    .to_string();
+                let artifact_id = self.selection.register(path)?;
+                let mut response = CommandEnvelope::ok(
+                    "register_trial_input",
+                    "已登记试用输入",
+                    &json!({"artifact_id": artifact_id, "file_name": file_name}),
+                );
+                response.request_id.clone_from(&req.request_id);
+                Ok(response)
+            }
             "inspect_result" => {
                 let run: RunRef =
                     serde_json::from_value(req.params.clone()).map_err(|_| "缺少运行标识")?;
@@ -891,6 +914,21 @@ mod tests {
             .data
             .unwrap();
         assert_eq!(status["trial"], true);
+        let sample = bridge
+            .execute(&req("register_trial_input", json!({"side": "left"})), None)
+            .unwrap()
+            .data
+            .unwrap();
+        assert_eq!(sample["file_name"], "s0_left.csv");
+        assert!(bridge
+            .execute(
+                &req(
+                    "register_trial_input",
+                    json!({"side": "left", "path": "C:/tmp"})
+                ),
+                None
+            )
+            .is_err());
         let dir = std::env::temp_dir().join(format!("datarepro-open-{}", uuid::Uuid::new_v4()));
         let id = bridge
             .register_dir({
