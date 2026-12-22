@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d4-04-three-state-verdict` 继续 [D4-04](docs/tasks/records/D4-04.md)。核心三态判定 5 项通过，下一步接到真实双导入候选运行。
+**下一步**　在 `feat/d4-04-three-state-verdict` 继续 [D4-04](docs/tasks/records/D4-04.md)。真实双导入命中、未命中、超时未知已通过，下一步全量回归并验收。
 
 ## 换模型先核对
 
