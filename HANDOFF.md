@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D5-09](docs/tasks/records/D5-09.md) 在 test/d5-09-acceptance，重跑 D5 各阶段集成测试及双模式，E13 仍阻塞。
+**下一步**　[D5-09](docs/tasks/records/D5-09.md) 在 test/d5-09-acceptance，27 项技术复验通过。核对 PR 检查再合并，随后 D6-01。M2 待 E13。
 
 ## 换模型先核对
 
