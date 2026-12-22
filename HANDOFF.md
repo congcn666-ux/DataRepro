@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d3-03-invocation-workspace` 继续 [D3-03](docs/tasks/records/D3-03.md)。3 条定向测试通过，待全量回归和验收。
+**下一步**　在 `feat/d3-03-invocation-workspace` 继续 [D3-03](docs/tasks/records/D3-03.md)。两次真实子进程污染测试和严格 Clippy 已通过，待全量回归。
 
 ## 换模型先核对
 
