@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　D4-04 已在 `feat/d4-04-three-state-verdict` 验收，待 PR 合入 `main` 后开始 [D4-05](docs/tasks/D4.md#d4-05)。
+**下一步**　在 `feat/d4-05-baseline-check` 继续 [D4-05](docs/tasks/records/D4-05.md)。先实现原件两次稳定命中、整表重建和仅表头判定，再决定能否搜索。
 
 ## 换模型先核对
 
