@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d4-04-three-state-verdict` 继续 [D4-04](docs/tasks/records/D4-04.md)。真实双导入命中、未命中、超时未知已通过，下一步全量回归并验收。
+**下一步**　D4-04 已在 `feat/d4-04-three-state-verdict` 验收，待 PR 合入 `main` 后开始 [D4-05](docs/tasks/D4.md#d4-05)。
 
 ## 换模型先核对
 
