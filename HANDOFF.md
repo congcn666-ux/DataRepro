@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D5-04](docs/tasks/records/D5-04.md) 在 `feat/d5-04-quick-verify`。快速验证判定与 C/empty 样例适配器已就绪。下一步用真实 S1 案例跑空导入与正确 C。
+**下一步**　[D5-04](docs/tasks/records/D5-04.md) 在 `feat/d5-04-quick-verify`。空导入与正确 C 的精简样本验证已通过。下一步跑全量回归，通过后写验收记录并开 PR。
 
 ## 换模型先核对
 

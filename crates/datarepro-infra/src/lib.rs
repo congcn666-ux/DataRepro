@@ -12,6 +12,7 @@ pub mod candidate_verdict;
 pub mod case_expect;
 pub mod case_pack;
 pub mod case_publish;
+pub mod case_verify;
 pub mod commit_accept;
 pub mod compare_service;
 pub mod csv_reader;
