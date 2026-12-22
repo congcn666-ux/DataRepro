@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D5-01](docs/tasks/records/D5-01.md) 在 `feat/d5-01-case-expectation`。真实 S1 约简样本已提取两条独立货号与数量，未复验、数量冲突和规则失败只保留调查材料。下一步跑全量回归，通过后写验收记录并开 PR。
+**下一步**　[D5-01](docs/tasks/records/D5-01.md) 已在 `feat/d5-01-case-expectation` 通过全量回归。下一步开 PR 合入 main，随后开始 D5-02 封装可迁移案例包。
 
 ## 换模型先核对
 
