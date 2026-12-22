@@ -9,7 +9,7 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 
-/** 独立 Java 商品导入包装器。只接受 --request，提交后最后发布清单。 */
+/** 独立 Java 商品导入包装器。由包装器传入请求路径，提交后最后发布清单。 */
 public final class ProductAdapter {
     private static final String BUILD_ID = "java-product-adapter@1";
     private static final String[] HEADER = {
@@ -17,11 +17,17 @@ public final class ProductAdapter {
     };
 
     public static void main(String[] args) throws Exception {
-        if (args.length != 2 || !"--request".equals(args[0])) {
+        String request = null;
+        if (args.length == 2 && "--request".equals(args[0])) {
+            request = args[1];
+        } else if (args.length == 1 && "--request-env".equals(args[0])) {
+            request = System.getenv("DATAREPRO_JAVA_REQUEST");
+        }
+        if (request == null || request.isEmpty()) {
             System.err.println("用法: ProductAdapter --request <request.json>");
             System.exit(2);
         }
-        String raw = Files.readString(Path.of(args[1]), StandardCharsets.UTF_8);
+        String raw = Files.readString(Path.of(request), StandardCharsets.UTF_8);
         String invocationId = jsonString(raw, "invocation_id");
         Path input = Path.of(jsonString(raw, "input_path"));
         Path seed = Path.of(jsonString(raw, "seed_ref"));
