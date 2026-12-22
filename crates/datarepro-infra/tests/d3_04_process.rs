@@ -1,0 +1,146 @@
+//! 独立测试程序自身兼作登记探针，以真实进程验证参数、管道和退出状态。
+use chrono::{Duration, Utc};
+use datarepro_core::contract::{parse_and_validate_request, ErrorCategory};
+use datarepro_infra::{
+    adapter_process::{run_adapter, LineKind, ProcessResult},
+    adapter_registry::{AdapterFormat, AdapterRegistry, AdapterSpec},
+    invocation::FrozenInputs,
+};
+use std::{
+    env, fs,
+    io::{self, Write},
+    path::{Path, PathBuf},
+    process::{self, Command},
+};
+
+fn probe(path: &Path) {
+    let request = parse_and_validate_request(&fs::read_to_string(path).unwrap()).unwrap();
+    assert!(request.input_path.contains("测试 空格"));
+    assert_eq!(
+        fs::read_to_string(&request.input_path).unwrap(),
+        "sku\n00123\n"
+    );
+    fs::write(
+        Path::new(&request.output_dir).join("proof"),
+        &request.invocation_id,
+    )
+    .unwrap();
+    match request.profile_ref.as_str() {
+        "quiet" => (),
+        "fail" => {
+            eprintln!("ERROR: SECRET-ROW");
+            process::exit(17);
+        }
+        "flood" => {
+            let line = format!("INFO {} SECRET-ROW\n", "x".repeat(4096));
+            let mut out = io::stdout().lock();
+            let mut err = io::stderr().lock();
+            for _ in 0..512 {
+                out.write_all(line.as_bytes()).unwrap();
+                err.write_all(line.as_bytes()).unwrap();
+            }
+            out.flush().unwrap();
+            err.flush().unwrap();
+        }
+        _ => panic!("未知测试场景"),
+    }
+}
+
+fn driver() {
+    let root = env::current_dir().unwrap();
+    for key in ["LOCALAPPDATA", "XDG_DATA_HOME"] {
+        assert_eq!(PathBuf::from(env::var_os(key).unwrap()), root.join("user"));
+    }
+    let spec = AdapterSpec {
+        alias: "probe".into(),
+        protocol: 1,
+        build_id: "v1".into(),
+        formats: [AdapterFormat::Csv].into(),
+        supports_reset: true,
+        supports_trace: false,
+        allowed_env: Default::default(),
+    };
+    let pin = AdapterRegistry::open_user()
+        .unwrap()
+        .register(spec, &env::current_exe().unwrap(), &[])
+        .unwrap()
+        .reference;
+    let csv = root.join("测试 表.csv");
+    fs::write(&csv, "sku\n00123\n").unwrap();
+    let seed = root.join("seed");
+    fs::write(&seed, b"fixed").unwrap();
+    fs::create_dir(root.join("work")).unwrap();
+    let inputs = FrozenInputs::freeze(&csv, &seed).unwrap();
+    for scenario in ["quiet", "flood", "fail"] {
+        let workspace = inputs
+            .prepare(&root, scenario, Utc::now() + Duration::seconds(30))
+            .unwrap();
+        let result = run_adapter(&workspace, &pin, 42, &Default::default()).unwrap();
+        let raw = fs::read_to_string(workspace.root().join("process.json")).unwrap();
+        assert!(!raw.contains("SECRET-ROW") && !raw.contains("测试 空格"));
+        assert!(raw.len() < 4096);
+        assert_eq!(serde_json::from_str::<ProcessResult>(&raw).unwrap(), result);
+        assert_eq!(
+            result.invocation_id,
+            fs::read_to_string(workspace.root().join("output/proof")).unwrap()
+        );
+        assert!(result.pid.is_some());
+        println!(
+            "{scenario} {} exit={:?} ms={} bytes={}/{}",
+            result.invocation_id,
+            result.exit_code,
+            result.elapsed_ms,
+            result.stdout.bytes,
+            result.stderr.bytes
+        );
+        if scenario == "fail" {
+            assert_eq!(result.exit_code, Some(17));
+            let diagnostic = result.failure.unwrap();
+            assert_eq!(diagnostic.category, ErrorCategory::ExecutionFailed);
+            assert!(diagnostic.message.contains(&result.invocation_id));
+            assert_eq!(result.stderr.preview, [LineKind::Error]);
+        } else {
+            assert_eq!(result.exit_code, Some(0));
+            assert!(result.failure.is_none());
+            for stream in [result.stdout, result.stderr] {
+                if scenario == "flood" {
+                    assert_eq!(stream.bytes, 512 * (4096 + 17));
+                    assert_eq!(stream.lines, 512);
+                    assert!(stream.truncated);
+                    assert_eq!(stream.preview[0], LineKind::Info);
+                } else {
+                    assert_eq!(stream.bytes, 0);
+                }
+            }
+        }
+        #[cfg(windows)]
+        fs::set_permissions(
+            &workspace.request().input_path,
+            csv.metadata().unwrap().permissions(),
+        )
+        .unwrap();
+    }
+}
+
+fn main() {
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    if args.first().is_some_and(|v| v == "--request") {
+        assert_eq!(args.len(), 2);
+        return probe(Path::new(&args[1]));
+    }
+    if args.first().is_some_and(|v| v == "--driver") {
+        return driver();
+    }
+    let root = env::temp_dir().join(format!("测试 空格 {}", uuid::Uuid::new_v4()));
+    fs::create_dir(&root).unwrap();
+    let user = root.join("user");
+    let status = Command::new(env::current_exe().unwrap())
+        .current_dir(&root)
+        .arg("--driver")
+        .env("LOCALAPPDATA", &user)
+        .env("XDG_DATA_HOME", &user)
+        .status()
+        .unwrap();
+    assert!(status.success(), "{status}");
+    fs::remove_dir_all(root).unwrap();
+}

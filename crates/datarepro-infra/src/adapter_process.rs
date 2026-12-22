@@ -67,6 +67,141 @@ fn drain(mut reader: impl Read) -> io::Result<StreamLog> {
     Ok(log)
 }
 
+use crate::adapter_registry::AdapterRef;
+use crate::invocation::{InvocationError, InvocationWorkspace};
+use datarepro_core::contract::{AdapterDiagnostics, ErrorCategory};
+use std::{
+    collections::BTreeMap,
+    fs::File,
+    io::Write,
+    process::{Child, ExitStatus, Stdio},
+    thread,
+    time::Instant,
+};
+
+/// 仅描述进程退出，不代表导入已提交。提交确认由清单验收完成。
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ProcessResult {
+    pub invocation_id: String,
+    pub pid: Option<u32>,
+    pub exit_code: Option<i32>,
+    pub elapsed_ms: u64,
+    pub stdout: StreamLog,
+    pub stderr: StreamLog,
+    pub failure: Option<AdapterDiagnostics>,
+}
+
+fn terminate(child: &mut Child) {
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+fn drain_and_wait(child: &mut Child) -> io::Result<(ExitStatus, StreamLog, StreamLog)> {
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| io::Error::other("缺少 stdout 管道"))?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| io::Error::other("缺少 stderr 管道"))?;
+    let out = thread::Builder::new().spawn(move || drain(stdout))?;
+    let err = match thread::Builder::new().spawn(move || drain(stderr)) {
+        Ok(handle) => handle,
+        Err(e) => {
+            terminate(child);
+            let _ = out.join();
+            return Err(e);
+        }
+    };
+    let status = child.wait();
+    if status.is_err() {
+        terminate(child);
+    }
+    let stdout = out.join();
+    let stderr = err.join();
+    let joined = |r: thread::Result<io::Result<StreamLog>>| {
+        r.map_err(|_| io::Error::other("读取日志线程异常"))?
+    };
+    Ok((status?, joined(stdout)?, joined(stderr)?))
+}
+
+fn failure(message: String, retryable: bool) -> AdapterDiagnostics {
+    AdapterDiagnostics {
+        category: ErrorCategory::ExecutionFailed,
+        message,
+        retryable,
+        truncated_detail: None,
+    }
+}
+
+/// 用单独参数传递请求清单，不使用 shell。非零退出及启动失败均保留本地诊断。
+pub fn run_adapter(
+    workspace: &InvocationWorkspace,
+    reference: &AdapterRef,
+    random_seed: u64,
+    test_env: &BTreeMap<String, String>,
+) -> Result<ProcessResult, InvocationError> {
+    let mut command = workspace.prepare_command(reference, random_seed, test_env)?;
+    command
+        .arg("--request")
+        .arg(workspace.request_path())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    let id = &workspace.request().invocation_id;
+    let mut result = ProcessResult {
+        invocation_id: id.clone(),
+        pid: None,
+        exit_code: None,
+        elapsed_ms: 0,
+        stdout: StreamLog::default(),
+        stderr: StreamLog::default(),
+        failure: None,
+    };
+    let start = Instant::now();
+    match command.spawn() {
+        Err(err) => {
+            result.failure = Some(failure(
+                format!("调用 {id} 启动失败（{:?}）", err.kind()),
+                false,
+            ))
+        }
+        Ok(mut child) => {
+            result.pid = Some(child.id());
+            match drain_and_wait(&mut child) {
+                Ok((status, out, err)) => {
+                    result.exit_code = status.code();
+                    result.stdout = out;
+                    result.stderr = err;
+                    if !status.success() {
+                        result.failure = Some(failure(
+                            format!("调用 {id} 导入器异常退出（{status}）"),
+                            false,
+                        ));
+                    }
+                }
+                Err(err) => {
+                    terminate(&mut child);
+                    result.failure = Some(failure(
+                        format!("调用 {id} 等待进程或读取管道失败（{:?}）", err.kind()),
+                        true,
+                    ));
+                }
+            }
+        }
+    }
+    result.elapsed_ms = start.elapsed().as_millis() as u64;
+    let mut file = File::create_new(workspace.root().join("process.json"))?;
+    file.write_all(&serde_json::to_vec_pretty(&result)?)?;
+    file.sync_all()?;
+    Ok(result)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

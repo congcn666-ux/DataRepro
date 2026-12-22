@@ -20,3 +20,7 @@ sha2.workspace = true
 thiserror.workspace = true
 uuid.workspace = true
 zip.workspace = true
+
+[[test]]
+name = "d3_04_process"
+harness = false
