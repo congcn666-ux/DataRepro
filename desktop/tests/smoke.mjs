@@ -79,6 +79,41 @@ try {
   await driver.findElement(By.xpath("//button[text()='检查右侧样本']")).click();
   await driver.wait(async () => (await driver.findElement(By.css(".inspect")).getText()).includes("s0_right_reordered.csv"), 10000);
   assert.equal((await driver.findElements(By.css(".inspect-result"))).length, 0);
+  await driver.wait(until.elementLocated(By.css(".rules")), 10000);
+  const setRuleInput = async (label, value) => {
+    await driver.executeScript(`
+      const field = [...document.querySelectorAll(".rules label")].find(item => item.textContent.includes(arguments[0]));
+      const input = field.querySelector("input");
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+      setter.call(input, arguments[1]);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    `, label, value);
+  };
+  await setRuleInput("忽略字段", "sku");
+  await driver.findElement(By.xpath("//button[text()='检查冲突']")).click();
+  await driver.wait(async () => {
+    const notes = await driver.findElements(By.css(".rules [role='note']"));
+    return notes.length > 0 && (await notes[0].getText()).includes("冲突规则不能运行");
+  }, 10000);
+  await setRuleInput("忽略字段", "");
+  await driver.findElement(By.xpath("//button[text()='预演影响']")).click();
+  await driver.wait(async () => {
+    const alerts = await driver.findElements(By.css('[role="alert"]'));
+    if (alerts.length) throw new Error(await alerts[0].getText());
+    const impact = await driver.findElements(By.css(".rule-impact"));
+    return impact.length > 0 && (await impact[0].getText()).includes("键合并");
+  }, 15000);
+  await driver.findElement(By.xpath("//button[text()='保存新修订']")).click();
+  await driver.wait(async () => {
+    const notes = await driver.findElements(By.css(".rules [role='note']"));
+    return notes.length > 0 && (await notes[0].getText()).includes("已保存修订 2");
+  }, 10000);
+  await driver.findElement(By.xpath("//button[normalize-space()='回看修订 1']")).click();
+  await driver.wait(async () => (await driver.findElement(By.css(".rules")).getText()).includes("正在回看修订 1"), 10000);
+  await driver.executeScript("document.querySelector('.rules').scrollIntoView({block:'center'})");
+  const rulePng = Buffer.from(await driver.takeScreenshot(), "base64");
+  writeFileSync(resolve(out, "window.png"), rulePng);
+  console.log("WebView2", rulePng.readUInt32BE(16), rulePng.readUInt32BE(20));
   await driver.quit();
   driver = undefined;
   for (let i = 0; i < 20 && instances().length; i++) await delay(250);

@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D6-06](docs/tasks/records/D6-06.md) 在 feat/d6-06-rules。草稿保存、冲突编译和修订冻结已接入，接着做规则页、离开保留草稿和窗口验证。
+**下一步**　[D6-06](docs/tasks/records/D6-06.md) 在 feat/d6-06-rules。规则页与窗口验证已完成，待开 PR 并等远端检查后合入。
 
 ## 换模型先核对
 

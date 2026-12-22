@@ -15,6 +15,48 @@ vi.mock("./progress", () => ({
   },
 }));
 
+const sampleContract = {
+  protocol: 1,
+  input_mapping: { sku: "sku", amount: "amount" },
+  left_mapping: { sku: "sku", amount: "amount" },
+  right_mapping: { sku: "sku", amount: "amount" },
+  fields: [
+    { canonical_name: "sku", field_type: "text" },
+    { canonical_name: "amount", field_type: "decimal", decimal: { scale: 2, rounding: "half_up" } },
+  ],
+  business_keys: ["sku"],
+  ignored_fields: [] as { field: string; reason: string }[],
+  allowed_changes: [] as { rule_id: string; field: string; reason: string; revision: number }[],
+};
+
+function ruleEditor() {
+  return {
+    draft: {
+      draft_id: "dft_trial",
+      name: "试用规则",
+      config_json: JSON.stringify(sampleContract),
+      edit_reason: "试用示例",
+      base_profile_id: "prf_trial",
+      base_revision: 1,
+    },
+    revisions: [{
+      profile_id: "prf_trial",
+      revision: 1,
+      name: "试用规则",
+      config_json: JSON.stringify(sampleContract),
+      edit_reason: "试用示例",
+    }],
+    latest_revision: {
+      profile_id: "prf_trial",
+      revision: 1,
+      name: "试用规则",
+      config_json: JSON.stringify(sampleContract),
+      edit_reason: "试用示例",
+    },
+    default_contract: sampleContract,
+  };
+}
+
 it("启动时显示空项目状态，关闭后释放内容", () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const host = document.createElement("div");
@@ -51,6 +93,7 @@ it("试用后可筛选历史、复制运行并预览清理", async () => {
       return { source_run_id: "run_trial", expired_input_ids: [], draft: { draft_id: "dft_1" } };
     if (operation === "preview_cleanup")
       return { deletes_files: false, reclaimable_bytes: 0, blocked: false };
+    if (operation === "load_rule_editor") return ruleEditor();
     throw new Error(operation);
   });
   const host = document.createElement("div");
@@ -111,6 +154,7 @@ it("换文件后旧剖析结果不残留，预览标明采样", async () => {
         blockers: [],
       };
     }
+    if (operation === "load_rule_editor") return ruleEditor();
     throw new Error(operation);
   });
   const host = document.createElement("div");
@@ -137,5 +181,95 @@ it("换文件后旧剖析结果不残留，预览标明采样", async () => {
   });
   expect(host.textContent).toContain("当前输入 s0_right_reordered.csv");
   expect(host.querySelector(".inspect-result")).toBeNull();
+  act(() => root.unmount());
+});
+
+it("冲突规则不能运行，纠正后可保存新修订并回看旧版", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+  let saved = JSON.stringify(sampleContract);
+  vi.mocked(dispatch).mockImplementation(async (operation, params) => {
+    if (operation === "start_trial")
+      return { project_id: "prj_trial", name: "试用示例", mode: "snapshot_only" };
+    if (operation === "query_history") return [];
+    if (operation === "load_rule_editor") return ruleEditor();
+    if (operation === "save_rule_draft") {
+      saved = (params as { config_json: string }).config_json;
+      return { ...ruleEditor().draft, config_json: saved };
+    }
+    if (operation === "compile_rule_draft") {
+      const config = JSON.parse((params as { config_json: string }).config_json) as typeof sampleContract;
+      const blocked = config.ignored_fields.some(item => item.field === "sku");
+      return blocked
+        ? { can_run: false, violations: [{ field_path: "ignored_fields[0].field", code: "IGNORE_BUSINESS_KEY_FORBIDDEN", message: "禁止忽略业务键字段 `sku`" }] }
+        : { can_run: true, violations: [] };
+    }
+    if (operation === "register_trial_input")
+      return { artifact_id: "art_left", file_name: "s0_left.csv" };
+    if (operation === "preview_rule_impact") {
+      const config = JSON.parse((params as { config_json: string }).config_json) as typeof sampleContract;
+      if (config.ignored_fields.some(item => item.field === "sku"))
+        return { can_run: false, compile: { can_run: false, violations: [{ field_path: "ignored_fields[0].field", code: "IGNORE_BUSINESS_KEY_FORBIDDEN", message: "禁止忽略业务键" }] } };
+      return { can_run: true, key_merge_risk_groups: 0, key_merge_risk_rows: 0, compile: { can_run: true, violations: [] } };
+    }
+    if (operation === "freeze_rule_revision")
+      return { profile_id: "prf_trial", revision: 2, name: "试用规则", config_json: saved, edit_reason: "保存新修订" };
+    if (operation === "get_rule_revision")
+      return ruleEditor().revisions[0];
+    throw new Error(operation);
+  });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  act(() => root.render(<App />));
+  await act(async () => {
+    host.querySelector("button")?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  expect(host.querySelector(".rules")?.textContent).toContain("规则编辑");
+  const ignore = [...host.querySelectorAll(".rules label")].find(label => label.textContent?.includes("忽略字段"))?.querySelector("input") as HTMLInputElement;
+  const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  await act(async () => {
+    setValue?.call(ignore, "sku");
+    ignore.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const check = [...host.querySelectorAll("button")].find(button => button.textContent === "检查冲突");
+  await act(async () => {
+    check?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  expect(host.textContent).toContain("冲突规则不能运行");
+  expect(host.textContent).toContain("IGNORE_BUSINESS_KEY_FORBIDDEN");
+  await act(async () => {
+    setValue?.call(ignore, "");
+    ignore.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const preview = [...host.querySelectorAll("button")].find(button => button.textContent === "预演影响");
+  await act(async () => {
+    preview?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  expect(host.querySelector(".rule-impact")?.textContent).toContain("键合并 0 组");
+  const leave = [...host.querySelectorAll("button")].find(button => button.textContent === "离开规则");
+  await act(async () => {
+    setValue?.call(ignore, "amount");
+    ignore.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => {
+    leave?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  expect(confirm).toHaveBeenCalled();
+  expect(host.querySelector(".rules")).toBeNull();
+  const reopen = [...host.querySelectorAll("button")].find(button => button.textContent === "打开规则");
+  await act(async () => {
+    reopen?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  const freeze = [...host.querySelectorAll("button")].find(button => button.textContent === "保存新修订");
+  await act(async () => {
+    freeze?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  expect(host.textContent).toContain("已保存修订 2");
+  const review = [...host.querySelectorAll("button")].find(button => button.textContent === "回看修订 1");
+  await act(async () => {
+    review?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  expect(host.textContent).toContain("正在回看修订 1");
+  confirm.mockRestore();
   act(() => root.unmount());
 });
