@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D3-08](docs/tasks/records/D3-08.md) 在 `feat/d3-08-dual-compare` 通过本地验收（94 条常规测试、S1 双导入 998/1/1、快照互斥、失败侧零假缺失、格式及严格 Clippy）。核对合入后从 main 开始 [D3-09](docs/tasks/D3.md#d3-09)。
+**下一步**　在 `feat/d3-09-status-cancel` 继续 [D3-09](docs/tasks/records/D3-09.md)。从 d93dc33 开工，下一步开放 status 查询终态与失败侧。
 
 ## 换模型先核对
 
