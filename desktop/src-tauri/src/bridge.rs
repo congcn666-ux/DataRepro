@@ -1,16 +1,40 @@
+use crate::inspect::Selection;
 use crate::progress::Journal;
 use datarepro_app::CommandEnvelope;
 use datarepro_core::{
     contract::{EnvelopeRequest, ErrorCategory, RunEventKind},
     ExitCode,
 };
+use serde::Deserialize;
 use serde_json::{json, Value};
-use std::{collections::HashMap, sync::Mutex};
+use std::{
+    collections::HashMap,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
+};
 use tauri::ipc::Channel;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InspectParams {
+    artifact_id: String,
+    #[serde(default)]
+    full_scan: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RunRef {
+    run_id: String,
+}
 
 pub struct Bridge {
     pub db: Journal,
     listeners: HashMap<String, (String, Channel<Value>)>,
+    selection: Selection,
+    jobs: HashMap<String, Arc<AtomicBool>>,
 }
 
 impl Bridge {
@@ -18,7 +42,12 @@ impl Bridge {
         Self {
             db,
             listeners: HashMap::new(),
+            selection: Selection::default(),
+            jobs: HashMap::new(),
         }
+    }
+    pub fn register(&mut self, path: std::path::PathBuf) -> Result<String, String> {
+        self.selection.register(path)
     }
     pub fn emit(
         &mut self,
@@ -83,21 +112,182 @@ impl Bridge {
                 }
                 Ok(page)
             }
+            "cancel" => {
+                let run: RunRef =
+                    serde_json::from_value(req.params.clone()).map_err(|_| "缺少运行标识")?;
+                if let Some(flag) = self.jobs.get(&run.run_id) {
+                    flag.store(true, Ordering::Relaxed);
+                    if self.db.last_kind(&run.run_id)? != Some(RunEventKind::CancelRequested) {
+                        self.emit(&run.run_id, RunEventKind::CancelRequested, "cancel", None)?;
+                    }
+                } else if self.db.last_kind(&run.run_id)?.is_none() {
+                    return Err("未知运行".into());
+                }
+                let mut page = self.db.page(&EnvelopeRequest {
+                    protocol: req.protocol,
+                    request_id: req.request_id.clone(),
+                    operation: "status".into(),
+                    params: json!({"run_id": run.run_id, "after": 0, "limit": 100}),
+                })?;
+                page.command = "cancel".into();
+                page.summary = "已处理取消请求".into();
+                Ok(page)
+            }
+            "inspect_result" => {
+                let run: RunRef =
+                    serde_json::from_value(req.params.clone()).map_err(|_| "缺少运行标识")?;
+                let data = self.db.load_result(&run.run_id)?;
+                let mut response = CommandEnvelope::ok("inspect_result", "已读取检查结果", &data);
+                response.request_id.clone_from(&req.request_id);
+                Ok(response)
+            }
             _ => Err("未登记的桌面操作".into()),
         }
     }
+
+    pub fn start_inspect(
+        shared: &Arc<Mutex<Self>>,
+        req: &EnvelopeRequest,
+        channel: Channel<Value>,
+    ) -> Result<CommandEnvelope, String> {
+        if req.protocol.0.major != 1
+            || req.request_id.trim().is_empty()
+            || req.request_id.len() > 128
+        {
+            return Err("无效版本或请求标识".into());
+        }
+        let params: InspectParams =
+            serde_json::from_value(req.params.clone()).map_err(|_| "无效检查参数")?;
+        let (run, inspect_req, cancel) = {
+            let mut bridge = shared.lock().map_err(|_| "进度存储不可用")?;
+            let inspect_req = bridge
+                .selection
+                .request(&params.artifact_id, params.full_scan)?;
+            let run = format!("run_{}", uuid::Uuid::new_v4().simple());
+            bridge
+                .listeners
+                .insert(run.clone(), (req.request_id.clone(), channel));
+            bridge.emit(&run, RunEventKind::Started, "start", None)?;
+            let cancel = Arc::new(AtomicBool::new(false));
+            bridge.jobs.insert(run.clone(), Arc::clone(&cancel));
+            (run, inspect_req, cancel)
+        };
+        let worker = Arc::clone(shared);
+        let run_id = run.clone();
+        std::thread::spawn(move || {
+            let outcome = crate::inspect::inspect(&inspect_req, Some(&cancel));
+            if let Ok(mut bridge) = worker.lock() {
+                let cancelled = cancel.load(Ordering::Relaxed)
+                    || matches!(
+                        &outcome,
+                        Err(fail) if fail.exit_code == ExitCode::Incomplete
+                    );
+                if cancelled {
+                    if bridge.db.last_kind(&run_id).ok().flatten()
+                        != Some(RunEventKind::CancelRequested)
+                    {
+                        let _ = bridge.emit(&run_id, RunEventKind::CancelRequested, "cancel", None);
+                    }
+                    let _ = bridge.emit(
+                        &run_id,
+                        RunEventKind::Terminal,
+                        "cancelled",
+                        Some(ExitCode::Incomplete.as_i32()),
+                    );
+                } else {
+                    match outcome {
+                        Ok(report) => {
+                            let saved = bridge
+                                .db
+                                .save_result(&run_id, &crate::inspect::summary(&report))
+                                .and_then(|_| {
+                                    bridge.emit(
+                                        &run_id,
+                                        RunEventKind::PreflightDone,
+                                        "inspected",
+                                        None,
+                                    )?;
+                                    bridge.emit(
+                                        &run_id,
+                                        RunEventKind::Terminal,
+                                        "terminal",
+                                        Some(0),
+                                    )
+                                });
+                            if saved.is_err() {
+                                let _ = bridge.emit(
+                                    &run_id,
+                                    RunEventKind::Terminal,
+                                    "failed",
+                                    Some(ExitCode::ExecutionError.as_i32()),
+                                );
+                            }
+                        }
+                        Err(fail) => {
+                            let _ = bridge.emit(
+                                &run_id,
+                                RunEventKind::Terminal,
+                                "failed",
+                                Some(fail.exit_code.as_i32()),
+                            );
+                        }
+                    }
+                }
+                bridge.jobs.remove(&run_id);
+            }
+        });
+        let mut response = CommandEnvelope::ok("inspect", "已开始检查", &json!({"run_id": run}));
+        response.request_id.clone_from(&req.request_id);
+        Ok(response)
+    }
+}
+
+fn pick_input(
+    shared: &Arc<Mutex<Bridge>>,
+    req: &EnvelopeRequest,
+) -> Result<CommandEnvelope, String> {
+    if req.protocol.0.major != 1 || req.request_id.trim().is_empty() || req.request_id.len() > 128 {
+        return Err("无效版本或请求标识".into());
+    }
+    if req.params.as_object().is_none_or(|p| !p.is_empty()) {
+        return Err("选择文件不接受路径参数".into());
+    }
+    let path = crate::inspect::pick_file()?;
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or("无法读取所选文件名")?
+        .to_string();
+    let artifact_id = shared
+        .lock()
+        .map_err(|_| "进度存储不可用")?
+        .register(path)?;
+    let mut response = CommandEnvelope::ok(
+        "pick_input",
+        "已登记所选文件",
+        &json!({"artifact_id": artifact_id, "file_name": file_name}),
+    );
+    response.request_id.clone_from(&req.request_id);
+    Ok(response)
 }
 
 #[tauri::command]
 pub fn dispatch(
     req: EnvelopeRequest,
     channel: Channel<Value>,
-    state: tauri::State<'_, Mutex<Bridge>>,
+    state: tauri::State<'_, Arc<Mutex<Bridge>>>,
 ) -> CommandEnvelope {
-    let result = state
-        .lock()
-        .map_err(|_| "进度存储不可用".into())
-        .and_then(|mut b| b.execute(&req, Some(channel)));
+    let shared = Arc::clone(state.inner());
+    let result = if req.operation == "inspect" {
+        Bridge::start_inspect(&shared, &req, channel)
+    } else if req.operation == "pick_input" {
+        pick_input(&shared, &req)
+    } else {
+        shared
+            .lock()
+            .map_err(|_| "进度存储不可用".into())
+            .and_then(|mut b| b.execute(&req, Some(channel)))
+    };
     result.unwrap_or_else(|message| {
         let mut response = CommandEnvelope::err(
             req.operation,
@@ -176,5 +366,329 @@ mod tests {
             .unwrap();
         let page = b.execute(&request("status"), None).unwrap().data.unwrap();
         assert_eq!(page["events"][1]["payload"]["exit_code"], 3);
+    }
+
+    fn dummy_channel() -> Channel<Value> {
+        Channel::new(|_| Ok(()))
+    }
+
+    fn wait_terminal(shared: &Arc<Mutex<Bridge>>, run: &str) -> Value {
+        for _ in 0..200 {
+            let page = shared
+                .lock()
+                .unwrap()
+                .execute(
+                    &serde_json::from_value(json!({
+                        "operation":"status","protocol":1,"request_id":"wait",
+                        "params":{"run_id":run,"after":0,"limit":10}
+                    }))
+                    .unwrap(),
+                    None,
+                )
+                .unwrap()
+                .data
+                .unwrap();
+            if page["terminal"] == true {
+                return page;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        panic!("检查未在时限内结束");
+    }
+
+    #[test]
+    fn background_inspect_uses_selected_artifact_and_rejects_paths() {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/synthetic/s0/s0_left.csv");
+        let shared = Arc::new(Mutex::new(Bridge::new(
+            Journal::open(std::path::Path::new(":memory:")).unwrap(),
+        )));
+        let inspect = |params: Value| {
+            serde_json::from_value::<EnvelopeRequest>(json!({
+                "operation":"inspect","protocol":1,"request_id":"inspect-1","params":params
+            }))
+            .unwrap()
+        };
+        assert!(Bridge::start_inspect(
+            &shared,
+            &inspect(json!({"artifact_id": path.to_string_lossy(), "full_scan": true})),
+            dummy_channel()
+        )
+        .is_err());
+        assert!(Bridge::start_inspect(
+            &shared,
+            &inspect(json!({"path": path.to_string_lossy(), "full_scan": true})),
+            dummy_channel()
+        )
+        .is_err());
+        let id = shared.lock().unwrap().register(path).unwrap();
+        let started = Bridge::start_inspect(
+            &shared,
+            &inspect(json!({"artifact_id": id, "full_scan": true})),
+            dummy_channel(),
+        )
+        .unwrap();
+        let run = started.data.unwrap()["run_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let page = wait_terminal(&shared, &run);
+        assert_eq!(
+            page["events"].as_array().unwrap().last().unwrap()["payload"]["exit_code"],
+            0
+        );
+        let result = shared
+            .lock()
+            .unwrap()
+            .execute(
+                &serde_json::from_value(json!({
+                    "operation":"inspect_result","protocol":1,"request_id":"read",
+                    "params":{"run_id": run}
+                }))
+                .unwrap(),
+                None,
+            )
+            .unwrap()
+            .data
+            .unwrap();
+        assert_eq!(result["scanned_rows"], 10);
+        assert_eq!(result["column_count"], 6);
+        assert!(shared
+            .lock()
+            .unwrap()
+            .execute(
+                &serde_json::from_value::<EnvelopeRequest>(json!({
+                    "operation":"exec","protocol":1,"request_id":"bad","params":{}
+                }))
+                .unwrap(),
+                None
+            )
+            .is_err());
+    }
+
+    #[test]
+    fn reopen_reads_inspect_history_without_restarting() {
+        let db_path = std::env::temp_dir().join(format!("{}.sqlite", uuid::Uuid::new_v4()));
+        let csv = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/synthetic/s0/s0_left.csv");
+        let run = {
+            let shared = Arc::new(Mutex::new(Bridge::new(Journal::open(&db_path).unwrap())));
+            let id = shared.lock().unwrap().register(csv).unwrap();
+            let started = Bridge::start_inspect(
+                &shared,
+                &serde_json::from_value(json!({
+                    "operation":"inspect","protocol":1,"request_id":"inspect-2",
+                    "params":{"artifact_id": id, "full_scan": true}
+                }))
+                .unwrap(),
+                dummy_channel(),
+            )
+            .unwrap();
+            let run = started.data.unwrap()["run_id"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            wait_terminal(&shared, &run);
+            run
+        };
+        let shared = Arc::new(Mutex::new(Bridge::new(Journal::open(&db_path).unwrap())));
+        let result = shared
+            .lock()
+            .unwrap()
+            .execute(
+                &serde_json::from_value(json!({
+                    "operation":"inspect_result","protocol":1,"request_id":"history",
+                    "params":{"run_id": run}
+                }))
+                .unwrap(),
+                None,
+            )
+            .unwrap()
+            .data
+            .unwrap();
+        assert_eq!(result["scanned_rows"], 10);
+        let page = shared
+            .lock()
+            .unwrap()
+            .execute(
+                &serde_json::from_value(json!({
+                    "operation":"status","protocol":1,"request_id":"history-status",
+                    "params":{"run_id": run, "after": 0, "limit": 10}
+                }))
+                .unwrap(),
+                None,
+            )
+            .unwrap()
+            .data
+            .unwrap();
+        assert_eq!(page["terminal"], true);
+        assert_eq!(page["last_seq"], 3);
+        drop(shared);
+        std::fs::remove_file(db_path).unwrap();
+    }
+
+    #[test]
+    fn cancel_releases_inspect_and_keeps_finished_run() {
+        let path = std::env::temp_dir().join(format!("{}.csv", uuid::Uuid::new_v4()));
+        let mut body = String::from("id,name\n");
+        for i in 0..200_000 {
+            body.push_str(&format!("{i},item{i}\n"));
+        }
+        std::fs::write(&path, body).unwrap();
+        let shared = Arc::new(Mutex::new(Bridge::new(
+            Journal::open(std::path::Path::new(":memory:")).unwrap(),
+        )));
+        let id = shared.lock().unwrap().register(path.clone()).unwrap();
+        let started = Bridge::start_inspect(
+            &shared,
+            &serde_json::from_value(json!({
+                "operation":"inspect","protocol":1,"request_id":"inspect-cancel",
+                "params":{"artifact_id": id, "full_scan": true}
+            }))
+            .unwrap(),
+            dummy_channel(),
+        )
+        .unwrap();
+        let run = started.data.unwrap()["run_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        shared
+            .lock()
+            .unwrap()
+            .execute(
+                &serde_json::from_value(json!({
+                    "operation":"cancel","protocol":1,"request_id":"cancel-1",
+                    "params":{"run_id": run}
+                }))
+                .unwrap(),
+                None,
+            )
+            .unwrap();
+        let page = wait_terminal(&shared, &run);
+        assert_eq!(
+            page["events"].as_array().unwrap().last().unwrap()["payload"]["exit_code"],
+            4
+        );
+        assert!(shared
+            .lock()
+            .unwrap()
+            .execute(
+                &serde_json::from_value::<EnvelopeRequest>(json!({
+                    "operation":"inspect_result","protocol":1,"request_id":"cancel-result",
+                    "params":{"run_id": run}
+                }))
+                .unwrap(),
+                None
+            )
+            .is_err());
+        let again = shared
+            .lock()
+            .unwrap()
+            .execute(
+                &serde_json::from_value(json!({
+                    "operation":"cancel","protocol":1,"request_id":"cancel-2",
+                    "params":{"run_id": run}
+                }))
+                .unwrap(),
+                None,
+            )
+            .unwrap();
+        assert_eq!(again.command, "cancel");
+        assert_eq!(again.data.unwrap()["terminal"], true);
+        std::fs::remove_file(&path).unwrap();
+
+        let csv = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/synthetic/s0/s0_left.csv");
+        let id = shared.lock().unwrap().register(csv).unwrap();
+        let started = Bridge::start_inspect(
+            &shared,
+            &serde_json::from_value(json!({
+                "operation":"inspect","protocol":1,"request_id":"inspect-keep",
+                "params":{"artifact_id": id, "full_scan": true}
+            }))
+            .unwrap(),
+            dummy_channel(),
+        )
+        .unwrap();
+        let run = started.data.unwrap()["run_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        wait_terminal(&shared, &run);
+        let kept = shared
+            .lock()
+            .unwrap()
+            .execute(
+                &serde_json::from_value(json!({
+                    "operation":"cancel","protocol":1,"request_id":"cancel-done",
+                    "params":{"run_id": run}
+                }))
+                .unwrap(),
+                None,
+            )
+            .unwrap()
+            .data
+            .unwrap();
+        assert_eq!(
+            kept["events"].as_array().unwrap().last().unwrap()["payload"]["exit_code"],
+            0
+        );
+    }
+
+    #[test]
+    fn interrupted_inspect_stays_incomplete_after_reopen() {
+        let db_path = std::env::temp_dir().join(format!("{}.sqlite", uuid::Uuid::new_v4()));
+        {
+            let db = Journal::open(&db_path).unwrap();
+            db.append("run_interrupted", RunEventKind::Started, "start", None)
+                .unwrap();
+        }
+        let shared = Arc::new(Mutex::new(Bridge::new(Journal::open(&db_path).unwrap())));
+        let page = shared
+            .lock()
+            .unwrap()
+            .execute(
+                &serde_json::from_value(json!({
+                    "operation":"status","protocol":1,"request_id":"recover",
+                    "params":{"run_id":"run_interrupted","after":0,"limit":10}
+                }))
+                .unwrap(),
+                None,
+            )
+            .unwrap()
+            .data
+            .unwrap();
+        assert_eq!(page["terminal"], false);
+        assert_eq!(page["last_seq"], 1);
+        assert!(shared
+            .lock()
+            .unwrap()
+            .execute(
+                &serde_json::from_value::<EnvelopeRequest>(json!({
+                    "operation":"inspect_result","protocol":1,"request_id":"recover-result",
+                    "params":{"run_id":"run_interrupted"}
+                }))
+                .unwrap(),
+                None
+            )
+            .is_err());
+        let again = shared
+            .lock()
+            .unwrap()
+            .execute(
+                &serde_json::from_value(json!({
+                    "operation":"status","protocol":1,"request_id":"recover-again",
+                    "params":{"run_id":"run_interrupted","after":0,"limit":10}
+                }))
+                .unwrap(),
+                None,
+            )
+            .unwrap()
+            .data
+            .unwrap();
+        assert_eq!(again["last_seq"], 1);
+        drop(shared);
+        std::fs::remove_file(db_path).unwrap();
     }
 }

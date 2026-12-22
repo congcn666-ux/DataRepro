@@ -4,7 +4,7 @@ use datarepro_core::contract::{
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{json, Value};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -18,8 +18,55 @@ pub struct Journal(Connection);
 impl Journal {
     pub fn open(path: &std::path::Path) -> Result<Self, String> {
         let db = Connection::open(path).map_err(|e| e.to_string())?;
-        db.execute_batch("CREATE TABLE IF NOT EXISTS progress(run TEXT,seq INTEGER,terminal INTEGER,body TEXT,PRIMARY KEY(run,seq))").map_err(|e|e.to_string())?;
+        db.execute_batch(
+            "CREATE TABLE IF NOT EXISTS progress(run TEXT,seq INTEGER,terminal INTEGER,body TEXT,PRIMARY KEY(run,seq));
+             CREATE TABLE IF NOT EXISTS inspect_result(run TEXT PRIMARY KEY, body TEXT NOT NULL);",
+        )
+        .map_err(|e| e.to_string())?;
         Ok(Self(db))
+    }
+    pub fn save_result(&self, run: &str, body: &Value) -> Result<(), String> {
+        self.0
+            .execute(
+                "INSERT INTO inspect_result(run,body) VALUES(?,?)",
+                params![run, body.to_string()],
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+    pub fn last_kind(&self, run: &str) -> Result<Option<RunEventKind>, String> {
+        let body: Option<String> = self
+            .0
+            .query_row(
+                "SELECT body FROM progress WHERE run=? ORDER BY seq DESC LIMIT 1",
+                [run],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        match body {
+            Some(text) => {
+                let event: RunEvent =
+                    serde_json::from_str(&text).map_err(|_| "记录损坏".to_string())?;
+                Ok(Some(event.event))
+            }
+            None => Ok(None),
+        }
+    }
+    pub fn load_result(&self, run: &str) -> Result<Value, String> {
+        let (_, terminal) = self.head(run)?;
+        if !terminal {
+            return Err("检查尚未结束".into());
+        }
+        let body: String = self
+            .0
+            .query_row("SELECT body FROM inspect_result WHERE run=?", [run], |r| {
+                r.get(0)
+            })
+            .optional()
+            .map_err(|e| e.to_string())?
+            .ok_or("没有可读取的检查结果")?;
+        serde_json::from_str(&body).map_err(|_| "检查结果损坏".into())
     }
     fn head(&self, run: &str) -> Result<(u64, bool), String> {
         self.0

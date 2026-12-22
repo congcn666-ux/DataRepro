@@ -11,6 +11,8 @@ publish = false
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+datarepro-infra = { path = "../../crates/datarepro-infra" }
+rfd = "0.15"
 datarepro-app = { path = "../../crates/datarepro-app" }
 datarepro-core = { path = "../../crates/datarepro-core" }
 chrono = "0.4"

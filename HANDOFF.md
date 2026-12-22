@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D6-02](docs/tasks/records/D6-02.md) 在 feat/d6-02-channel，本地验收通过。检查 PR 通过后合并，下一项 D6-03。
+**下一步**　[D6-03](docs/tasks/records/D6-03.md) 已在 feat/d6-03-inspect 验收，PR #37 远端检查通过。合并后从 main 开始 [D6-04](docs/tasks/D6.md#d6-04)。
 
 ## 换模型先核对
 
