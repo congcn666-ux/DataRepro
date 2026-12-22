@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D5-05](docs/tasks/records/D5-05.md) 在 `feat/d5-05-full-verify`。双范围判定与 S5 样例适配器已就绪。下一步用真实原表跑完整通过、新错误、缺原件、提交失败和两版同错。
+**下一步**　[D5-05](docs/tasks/records/D5-05.md) 在 `feat/d5-05-full-verify`。原表全量与双范围合并已通过。下一步跑全量回归，通过后写验收记录并开 PR。
 
 ## 换模型先核对
 
