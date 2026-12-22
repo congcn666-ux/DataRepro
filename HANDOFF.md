@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d4-10-event-recover` 继续 [D4-10](docs/tasks/records/D4-10.md)。先实现运行内递增事件序号与幂等预算扣减。
+**下一步**　在 `feat/d4-10-event-recover` 继续 [D4-10](docs/tasks/records/D4-10.md)。事件序号与幂等扣减已通过，下一步落盘并从检查点恢复。
 
 ## 换模型先核对
 
