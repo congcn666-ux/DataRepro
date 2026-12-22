@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d3-06-commit-manifest` 继续 [D3-06](docs/tasks/records/D3-06.md)。先实现完成清单验收，覆盖未提交、行数不符、错 ID 和过期清单。
+**下一步**　在 `feat/d3-06-commit-manifest` 继续 [D3-06](docs/tasks/records/D3-06.md)。清单验收反例已通过，下一步把已验收记录写入快照并复用 D2 发布。
 
 ## 换模型先核对
 
