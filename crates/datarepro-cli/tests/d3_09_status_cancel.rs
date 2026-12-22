@@ -1,4 +1,4 @@
-//! D3-09 status：按项目和任务查询终态、已验收侧与失败侧。
+//! D3-09 status/cancel：查询终态、失败侧，并跨进程取消活动运行。
 use datarepro_core::contract::FieldType;
 use datarepro_core::rules::{
     CompareContract, DecimalSpec, FieldRuleSpec, IgnoredFieldRule, RoundingMode, TextNormalization,
@@ -8,8 +8,9 @@ use std::{
     collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
-    process::Command,
-    time::SystemTime,
+    process::{Command, Stdio},
+    thread,
+    time::{Duration, Instant, SystemTime},
 };
 
 fn adapter_bin(name: &str) -> PathBuf {
@@ -357,6 +358,166 @@ fn status_reports_terminal_sides_and_rejects_foreign_run() {
         .unwrap()
         .contains("本项目没有该任务"));
     println!("terminal recancel kept completed/failed; foreign cancel rejected");
+
+    restore_work_inputs(&dual, &root.join("s1.csv"));
+    let _ = fs::remove_dir_all(root);
+}
+
+fn install_s3(root: &Path, mode: &str) -> PathBuf {
+    let dir = root.join(format!("s3-{mode}"));
+    fs::create_dir(&dir).unwrap();
+    let exe = dir.join(if cfg!(windows) { "s3.exe" } else { "s3" });
+    fs::copy(adapter_bin("datarepro-s3-adapter"), &exe).unwrap();
+    fs::write(dir.join("s3.mode"), mode).unwrap();
+    exe
+}
+
+fn wait_run_id(project: &Path) -> String {
+    let start = Instant::now();
+    loop {
+        if let Ok(entries) = fs::read_dir(project.join("runs")) {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if name.starts_with("run_") {
+                    return name;
+                }
+            }
+        }
+        if start.elapsed() > Duration::from_secs(15) {
+            panic!("等待运行目录超时");
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn cross_process_cancel_stops_running_compare() {
+    let root = temp_root();
+    let user = root.join("user");
+    let dual = root.join("dual");
+    fs::write(root.join("seed.dat"), b"fixed seed").unwrap();
+    fs::copy(fixtures().join("s1_input.csv"), root.join("s1.csv")).unwrap();
+    write_s1_contract(&root.join("contract.json"));
+    cli(
+        &root,
+        &user,
+        &[
+            "project", "init", "--dir", "dual", "--name", "dual", "--mode", "dual",
+        ],
+        0,
+    );
+    let left = register(
+        &root,
+        &user,
+        "sample-a",
+        adapter_bin("datarepro-sample-adapter-a").to_str().unwrap(),
+        &format!("datarepro-sample-adapter-a@{}", env!("CARGO_PKG_VERSION")),
+    );
+    let s3 = install_s3(&root, "timeout");
+    let right = register(
+        &root,
+        &user,
+        "s3-timeout",
+        s3.to_str().unwrap(),
+        "s3-timeout@0.1.0",
+    );
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_datarepro"))
+        .current_dir(&root)
+        .env("LOCALAPPDATA", &user)
+        .env("XDG_DATA_HOME", &user)
+        .args([
+            "compare",
+            "--project",
+            "dual",
+            "--input",
+            "s1.csv",
+            "--seed",
+            "seed.dat",
+            "--left-adapter",
+            left.to_str().unwrap(),
+            "--right-adapter",
+            right.to_str().unwrap(),
+            "--contract",
+            "contract.json",
+            "--timeout-ms",
+            "20000",
+            "--json",
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    let run_id = wait_run_id(&dual);
+    let wait_right = Instant::now();
+    loop {
+        let started = fs::read_dir(dual.join("work"))
+            .map(|entries| {
+                entries
+                    .flatten()
+                    .filter(|e| e.file_name().to_string_lossy().starts_with("inv_"))
+                    .count()
+            })
+            .unwrap_or(0);
+        if started >= 2 {
+            break;
+        }
+        if wait_right.elapsed() > Duration::from_secs(15) {
+            let _ = child.kill();
+            panic!("等待右侧导入启动超时");
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+
+    let cancel = cli(
+        &root,
+        &user,
+        &["cancel", "--project", "dual", "--run-id", &run_id],
+        0,
+    );
+    assert_eq!(cancel["data"]["accepted"], true);
+    let cancel_again = cli(
+        &root,
+        &user,
+        &["cancel", "--project", "dual", "--run-id", &run_id],
+        0,
+    );
+    assert_eq!(cancel_again["data"]["accepted"], false);
+
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(out.status.code(), Some(4), "{out:?}");
+    let body: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(body["data"]["manifest"]["status"], "cancelled");
+    assert!(body["data"]["manifest"]["summary"].is_null());
+    assert_eq!(body["data"]["manifest"]["total_diff_items"], 0);
+
+    let status = cli(
+        &root,
+        &user,
+        &["status", "--project", "dual", "--run-id", &run_id],
+        0,
+    );
+    assert_eq!(status["data"]["status"], "cancelled");
+    assert_eq!(status["data"]["terminal"], true);
+    assert_eq!(status["data"]["right_accepted"], false);
+    assert!(!dual
+        .join("runs")
+        .join(&run_id)
+        .join("cancel.request")
+        .is_file());
+    let recancel = cli(
+        &root,
+        &user,
+        &["cancel", "--project", "dual", "--run-id", &run_id],
+        0,
+    );
+    assert_eq!(recancel["data"]["unchanged"], true);
+    assert_eq!(recancel["data"]["status"], "cancelled");
+    println!(
+        "cancel run={} left_accepted={} failed_sides={:?}",
+        run_id, status["data"]["left_accepted"], status["data"]["failed_sides"]
+    );
 
     restore_work_inputs(&dual, &root.join("s1.csv"));
     let _ = fs::remove_dir_all(root);

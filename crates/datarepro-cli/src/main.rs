@@ -188,6 +188,9 @@ struct CompareCliArgs {
     /// 请求自动约简（离线双快照模式显式禁用，传入将返回退出码 2）
     #[arg(long, default_value_t = false)]
     reduce: bool,
+    /// 双导入单侧超时毫秒数（默认 30000）
+    #[arg(long, default_value_t = 30_000)]
+    timeout_ms: u64,
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -437,6 +440,7 @@ fn handle_compare(args: CompareCliArgs) -> CommandEnvelope {
             baseline_label: args.baseline_label,
             candidate_label: args.candidate_label,
             request_reduce: args.reduce,
+            timeout_ms: args.timeout_ms,
         };
         return finish_compare(run_dual_import_compare(&req));
     }

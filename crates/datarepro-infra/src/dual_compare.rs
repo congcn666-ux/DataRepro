@@ -1,5 +1,5 @@
 //! 双版本导入比较编排（D3-08）。两边提交均有效才进入 F08。
-use crate::adapter_process::run_adapter;
+use crate::adapter_process::{run_with_cancel, ProcessLimits};
 use crate::adapter_registry::{AdapterRef, AdapterRegistry};
 use crate::commit_accept::{accept_invocation_commit, publish_accepted_commit};
 use crate::compare_service::{
@@ -12,8 +12,10 @@ use crate::project_lock::{
     acquire_project_write_lock, release_project_write_lock, transition_run_state, OsProcessLiveness,
 };
 use crate::project_store::{ProjectStore, ProjectStoreError};
+use crate::run_control::{cancel_marker, cancel_requested, consume_cancel_marker};
 use crate::snapshot_store::{SnapshotSide, SnapshotStore};
 use chrono::{Duration, Utc};
+use datarepro_core::contract::AdapterDiagnostics;
 use datarepro_core::contract::{CommitStatus, ErrorCategory, SnapshotSourceKind};
 use datarepro_core::lifecycle::{RunOutcome, RunStatus};
 use datarepro_core::project::ProjectMode;
@@ -39,6 +41,7 @@ pub struct DualImportCompareRequest {
     pub baseline_label: String,
     pub candidate_label: String,
     pub request_reduce: bool,
+    pub timeout_ms: u64,
 }
 
 pub fn run_dual_import_compare(
@@ -211,43 +214,57 @@ fn execute_locked(
         SnapshotStore::open(&snapshots_db).map_err(|e| exec(format!("打开运行快照库失败: {e}")))?;
 
     let mut diagnostics = Vec::new();
-    let left = run_side(
-        project,
-        &mut snap_store,
-        &run_id,
-        SnapshotSide::Left,
-        "left",
-        &frozen,
-        &req.left_adapter,
-        compiled,
-        &profile_id,
-    );
-    let right = run_side(
-        project,
-        &mut snap_store,
-        &run_id,
-        SnapshotSide::Right,
-        "right",
-        &frozen,
-        &req.right_adapter,
-        compiled,
-        &profile_id,
-    );
+    let timeout_ms = req.timeout_ms;
+    let mut cancelled = cancel_requested(project.root(), &run_id);
+    let mut timed_out = false;
+    let left = if cancelled {
+        Err(SideStop::Cancelled("运行在左侧导入前被取消".into()))
+    } else {
+        run_side(
+            project,
+            &mut snap_store,
+            &run_id,
+            SnapshotSide::Left,
+            "left",
+            &frozen,
+            &req.left_adapter,
+            compiled,
+            &profile_id,
+            timeout_ms,
+        )
+    };
+    if matches!(left, Err(SideStop::Cancelled(_))) {
+        cancelled = true;
+    }
+    if matches!(left, Err(SideStop::Timeout(_))) {
+        timed_out = true;
+    }
+    let right = if cancelled || cancel_requested(project.root(), &run_id) {
+        cancelled = true;
+        Err(SideStop::Cancelled("运行在右侧导入前被取消".into()))
+    } else {
+        run_side(
+            project,
+            &mut snap_store,
+            &run_id,
+            SnapshotSide::Right,
+            "right",
+            &frozen,
+            &req.right_adapter,
+            compiled,
+            &profile_id,
+            timeout_ms,
+        )
+    };
+    if matches!(right, Err(SideStop::Cancelled(_))) {
+        cancelled = true;
+    }
+    if matches!(right, Err(SideStop::Timeout(_))) {
+        timed_out = true;
+    }
 
-    let (left_id, left_manifest) = match left {
-        Ok(v) => v,
-        Err(msg) => {
-            diagnostics.push(diag("left", "LEFT_IMPORT_FAILED", msg));
-            (None, None)
-        }
-    };
-    let (right_id, right_manifest) = match right {
-        Ok(v) => v,
-        Err(msg) => {
-            diagnostics.push(diag("right", "RIGHT_IMPORT_FAILED", msg));
-            (None, None)
-        }
-    };
+    let (left_id, left_manifest) = take_side("left", left, &mut diagnostics);
+    let (right_id, right_manifest) = take_side("right", right, &mut diagnostics);
 
     let reduction_reason = if reset_ready {
         None
@@ -255,20 +272,64 @@ fn execute_locked(
         Some("适配器未声明可重置，缺少重放能力，已禁用自动约简".into())
     };
 
+    if cancelled {
+        let _ = consume_cancel_marker(project.root(), &run_id);
+        return finish_stopped(
+            project,
+            lease,
+            project_id,
+            req,
+            &run_id,
+            manifest_abs,
+            manifest_rel,
+            rel_snapshots_db,
+            profile_id,
+            profile_revision,
+            profile_digest,
+            declared_scope,
+            reset_ready,
+            reduction_reason,
+            left_id,
+            right_id,
+            left_manifest,
+            right_manifest,
+            diagnostics,
+            RunStatus::Cancelled,
+            RunOutcome::NotExecuted,
+            ExitCode::Incomplete,
+            "运行已取消，已停止比较且未生成假缺失",
+        );
+    }
+
     if left_manifest.is_none() || right_manifest.is_none() {
         let failed_sides = diagnostics
             .iter()
             .map(|d| format!("{}: {}", d.side, d.message))
             .collect::<Vec<_>>()
             .join(" | ");
+        let (status, outcome, exit_code, summary_prefix) = if timed_out {
+            (
+                RunStatus::Failed,
+                RunOutcome::Inconclusive,
+                ExitCode::Incomplete,
+                "导入超时，已停止比较且未生成假缺失",
+            )
+        } else {
+            (
+                RunStatus::Failed,
+                RunOutcome::Error,
+                ExitCode::ExecutionError,
+                "导入失败，已停止比较且未生成假缺失",
+            )
+        };
         let manifest = CompareManifest {
             protocol: 1,
             run_id: run_id.clone(),
             project_id: project_id.to_string(),
             mode: ProjectMode::DualImport.as_str().to_string(),
-            status: RunStatus::Failed,
-            outcome: RunOutcome::Error,
-            exit_code: ExitCode::ExecutionError.as_i32(),
+            status,
+            outcome,
+            exit_code: exit_code.as_i32(),
             reduction_allowed: false,
             reduction_disabled_reason: Some(
                 reduction_reason.unwrap_or_else(|| "导入未完成，已禁用自动约简".into()),
@@ -308,13 +369,13 @@ fn execute_locked(
             project,
             lease,
             &run_id,
-            RunStatus::Failed,
-            RunOutcome::Error,
+            status,
+            outcome,
             Some(&manifest_abs),
         );
         return Ok(CompareRunResult {
-            exit_label: ExitCode::ExecutionError,
-            summary_message: format!("导入失败，已停止比较且未生成假缺失: {failed_sides}"),
+            exit_label: exit_code,
+            summary_message: format!("{summary_prefix}: {failed_sides}"),
             manifest_relative_path: manifest_rel,
             manifest,
         });
@@ -421,28 +482,208 @@ fn run_side(
     adapter: &AdapterRef,
     compiled: &CompiledContract,
     profile_id: &str,
+    timeout_ms: u64,
 ) -> Result<
     (
         Option<String>,
         Option<crate::artifact_publish::PublishedSnapshotManifest>,
     ),
-    String,
+    SideStop,
 > {
     let workspace = frozen
         .prepare(
             project.root(),
             profile_id,
-            Utc::now() + Duration::seconds(30),
+            Utc::now() + Duration::milliseconds(timeout_ms as i64 + 2_000),
         )
-        .map_err(|e| format!("{label} 准备工作区失败: {e}"))?;
+        .map_err(|e| SideStop::Failed(format!("{label} 准备工作区失败: {e}")))?;
     let invocation_id = workspace.request().invocation_id.clone();
-    let process = run_adapter(&workspace, adapter, RANDOM_SEED, &Default::default())
-        .map_err(|e| format!("{label} 启动失败: {e}"))?;
+    let limits = ProcessLimits {
+        timeout: std::time::Duration::from_millis(timeout_ms),
+        grace: ProcessLimits::default().grace,
+    };
+    let marker = cancel_marker(project.root(), run_id);
+    let process = run_with_cancel(
+        &workspace,
+        adapter,
+        RANDOM_SEED,
+        &Default::default(),
+        limits,
+        Some(&marker),
+    )
+    .map_err(|e| SideStop::Failed(format!("{label} 启动失败: {e}")))?;
+    if process
+        .failure
+        .as_ref()
+        .is_some_and(|d: &AdapterDiagnostics| d.category == ErrorCategory::Cancelled)
+        || cancel_requested(project.root(), run_id)
+    {
+        return Err(SideStop::Cancelled(format!("{label} 导入已取消")));
+    }
+    if process
+        .failure
+        .as_ref()
+        .is_some_and(|d| d.category == ErrorCategory::Timeout)
+    {
+        return Err(SideStop::Timeout(format!("{label} 导入超时")));
+    }
     let accepted = accept_invocation_commit(&workspace, &process, adapter)
-        .map_err(|e| format!("{label} 提交验收失败: {e}"))?;
+        .map_err(|e| SideStop::Failed(format!("{label} 提交验收失败: {e}")))?;
     let published = publish_accepted_commit(project, snap_store, run_id, side, &accepted, compiled)
-        .map_err(|e| format!("{label} 快照发布失败: {e}"))?;
+        .map_err(|e| SideStop::Failed(format!("{label} 快照发布失败: {e}")))?;
     Ok((Some(invocation_id), Some(published)))
+}
+
+enum SideStop {
+    Failed(String),
+    Timeout(String),
+    Cancelled(String),
+}
+
+fn take_side(
+    label: &str,
+    result: Result<
+        (
+            Option<String>,
+            Option<crate::artifact_publish::PublishedSnapshotManifest>,
+        ),
+        SideStop,
+    >,
+    diagnostics: &mut Vec<CompareDiagnostic>,
+) -> (
+    Option<String>,
+    Option<crate::artifact_publish::PublishedSnapshotManifest>,
+) {
+    match result {
+        Ok(v) => v,
+        Err(SideStop::Failed(msg)) => {
+            diagnostics.push(diag(
+                label,
+                &format!("{}_IMPORT_FAILED", label.to_uppercase()),
+                msg,
+            ));
+            (None, None)
+        }
+        Err(SideStop::Timeout(msg)) => {
+            diagnostics.push(diag(
+                label,
+                &format!("{}_IMPORT_TIMEOUT", label.to_uppercase()),
+                msg,
+            ));
+            (None, None)
+        }
+        Err(SideStop::Cancelled(msg)) => {
+            diagnostics.push(diag(
+                label,
+                &format!("{}_IMPORT_CANCELLED", label.to_uppercase()),
+                msg,
+            ));
+            (None, None)
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn finish_stopped(
+    project: &mut ProjectStore,
+    lease: &crate::project_lock::WriteLockLease,
+    project_id: &str,
+    req: &DualImportCompareRequest,
+    run_id: &str,
+    manifest_abs: PathBuf,
+    manifest_rel: String,
+    rel_snapshots_db: String,
+    profile_id: String,
+    profile_revision: u32,
+    profile_digest: String,
+    declared_scope: DeclaredCompareScope,
+    reset_ready: bool,
+    reduction_reason: Option<String>,
+    left_id: Option<String>,
+    right_id: Option<String>,
+    left_manifest: Option<crate::artifact_publish::PublishedSnapshotManifest>,
+    right_manifest: Option<crate::artifact_publish::PublishedSnapshotManifest>,
+    diagnostics: Vec<CompareDiagnostic>,
+    status: RunStatus,
+    outcome: RunOutcome,
+    exit_code: ExitCode,
+    summary_prefix: &str,
+) -> Result<CompareRunResult, CompareFailure> {
+    let failed_sides = diagnostics
+        .iter()
+        .map(|d| format!("{}: {}", d.side, d.message))
+        .collect::<Vec<_>>()
+        .join(" | ");
+    let mut unexecuted = Vec::new();
+    if left_manifest.is_none() {
+        unexecuted.push("left_import".into());
+    }
+    if right_manifest.is_none() {
+        unexecuted.push("right_import".into());
+    }
+    unexecuted.push("snapshot_diff_merge".into());
+    unexecuted.push("auto_reduction".into());
+    let manifest = CompareManifest {
+        protocol: 1,
+        run_id: run_id.to_string(),
+        project_id: project_id.to_string(),
+        mode: ProjectMode::DualImport.as_str().to_string(),
+        status,
+        outcome,
+        exit_code: exit_code.as_i32(),
+        reduction_allowed: false,
+        reduction_disabled_reason: Some(
+            reduction_reason.unwrap_or_else(|| "导入未完成，已禁用自动约简".into()),
+        ),
+        profile_id,
+        profile_revision,
+        profile_digest,
+        baseline_label: req.baseline_label.clone(),
+        candidate_label: req.candidate_label.clone(),
+        declared_scope,
+        left_source_kind: SnapshotSourceKind::CommittedImport,
+        right_source_kind: SnapshotSourceKind::CommittedImport,
+        left_commit_status: if left_manifest.is_some() {
+            CommitStatus::Committed
+        } else {
+            CommitStatus::Unverified
+        },
+        right_commit_status: if right_manifest.is_some() {
+            CommitStatus::Committed
+        } else {
+            CommitStatus::Unverified
+        },
+        left_invocation_id: left_id,
+        right_invocation_id: right_id,
+        left_snapshot: left_manifest,
+        right_snapshot: right_manifest,
+        summary: None,
+        total_diff_items: 0,
+        snapshots_db_relative_path: Some(rel_snapshots_db),
+        diffs_db_relative_path: None,
+        diagnostics,
+        unexecuted_steps: unexecuted,
+        created_at: Utc::now().to_rfc3339(),
+    };
+    write_compare_manifest_atomic(project, run_id, &manifest_abs, &manifest_rel, &manifest)?;
+    if status == RunStatus::Cancelled {
+        let _ = transition_run_state(
+            project,
+            lease,
+            run_id,
+            RunStatus::Cancelling,
+            RunOutcome::NotExecuted,
+            None,
+        );
+    }
+    let _ = transition_run_state(project, lease, run_id, status, outcome, Some(&manifest_abs));
+    let _ = reset_ready;
+    Ok(CompareRunResult {
+        exit_label: exit_code,
+        summary_message: format!("{summary_prefix}: {failed_sides}"),
+        manifest_relative_path: manifest_rel,
+        manifest,
+    })
 }
 
 fn diag(side: &str, code: &str, message: String) -> CompareDiagnostic {
