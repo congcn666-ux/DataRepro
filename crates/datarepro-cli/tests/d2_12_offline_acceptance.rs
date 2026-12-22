@@ -276,3 +276,45 @@ fn e04_duplicate_rows_stay_together_across_pages() {
     let model = mixed.report(&result, "mixed");
     assert_eq!(model["truncation"]["shown_diff_items"], 2);
 }
+
+#[test]
+fn valid_empty_and_damaged_snapshot_have_distinct_results() {
+    let w = simple_project("SECRET-key,SECRET-value\n", "");
+    let valid = w.compare(1);
+    assert_eq!(valid["outcome"], "unapproved_differences");
+    assert_eq!(valid["summary"]["right_total_rows"], 0);
+    assert_eq!(valid["summary"]["missing_keys"], 1);
+    let id = valid["run_id"].as_str().unwrap();
+    let page = w
+        .diffs(&valid)
+        .query_diffs(id, &DiffQueryFilter::default(), None, Some(1))
+        .unwrap();
+    assert_eq!(page.total_matched, 1);
+    assert_eq!(page.items[0].left_ordinals.len(), 1);
+    assert!(page.items[0].right_ordinals.is_empty());
+    let report = w.report(&valid, "empty");
+    assert_eq!(report["truncation"]["shown_diff_items"], 1);
+    if std::env::var_os("DATAREPRO_SAVE_D2_REPORT").is_some() {
+        let target = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target")
+            .join(id);
+        fs::create_dir(&target).unwrap();
+        for name in ["empty.html", "empty.json"] {
+            fs::copy(w.0.join("reports").join(name), target.join(name)).unwrap();
+        }
+        eprintln!("遮盖报告 {}", target.display());
+    }
+
+    fs::write(w.0.join("right.csv"), b"").unwrap();
+    let failed = w.compare(3);
+    assert_eq!(failed["status"], "failed");
+    assert_eq!(failed["diagnostics"][0]["side"], "right");
+    assert!(failed["summary"].is_null() && failed["diffs_db_relative_path"].is_null());
+    let run_dir =
+        w.0.join("project/runs")
+            .join(failed["run_id"].as_str().unwrap());
+    assert!(!run_dir.join("diffs.sqlite").exists());
+    let failure_report = w.report(&failed, "damaged");
+    assert_eq!(failure_report["truncation"]["total_diff_items"], 0);
+    assert!(failure_report["summary"].is_null());
+}
