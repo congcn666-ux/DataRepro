@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D3-03](docs/tasks/records/D3-03.md) 在 `feat/d3-03-invocation-workspace` 已通过本地验收（88 条测试、格式、严格 Clippy）。核对合入后从 main 开始 [D3-04](docs/tasks/D3.md#d3-04)。
+**下一步**　[D3-04](docs/tasks/records/D3-04.md) 在 `feat/d3-04-adapter-process` 通过本地验收（89 条常规测试、4 个进程场景、格式及严格 Clippy）。核对合入后从 main 开始 [D3-05](docs/tasks/D3.md#d3-05)。
 
 ## 换模型先核对
 
