@@ -24,6 +24,18 @@ struct InspectParams {
     artifact_id: String,
     #[serde(default)]
     full_scan: bool,
+    #[serde(default)]
+    delimiter: Option<String>,
+}
+
+fn parse_delimiter(value: Option<&str>) -> Result<u8, String> {
+    match value.unwrap_or(",") {
+        "," => Ok(b','),
+        ";" => Ok(b';'),
+        "\t" | "tab" => Ok(b'\t'),
+        "|" => Ok(b'|'),
+        _ => Err("不支持的分隔符".into()),
+    }
 }
 
 #[derive(Deserialize)]
@@ -282,11 +294,14 @@ impl Bridge {
         }
         let params: InspectParams =
             serde_json::from_value(req.params.clone()).map_err(|_| "无效检查参数")?;
+        let delimiter = parse_delimiter(params.delimiter.as_deref())?;
         let (run, inspect_req, cancel) = {
             let mut bridge = shared.lock().map_err(|_| "进度存储不可用")?;
-            let inspect_req = bridge
-                .selection
-                .request(&params.artifact_id, params.full_scan)?;
+            let inspect_req = bridge.selection.request_with_delimiter(
+                &params.artifact_id,
+                params.full_scan,
+                delimiter,
+            )?;
             let run = format!("run_{}", uuid::Uuid::new_v4().simple());
             bridge
                 .listeners
@@ -348,6 +363,9 @@ impl Bridge {
                             }
                         }
                         Err(fail) => {
+                            let _ = bridge
+                                .db
+                                .save_result(&run_id, &crate::inspect::failure_summary(&fail));
                             let _ = bridge.emit(
                                 &run_id,
                                 RunEventKind::Terminal,
@@ -1005,5 +1023,96 @@ mod tests {
                 None
             )
             .is_err());
+    }
+
+    fn write_macro_xlsx(path: &std::path::Path) {
+        use std::io::Write;
+        let file = std::fs::File::create(path).unwrap();
+        let mut zip = zip::ZipWriter::new(file);
+        let opts = zip::write::SimpleFileOptions::default();
+        zip.start_file("[Content_Types].xml", opts).unwrap();
+        zip.write_all(br#"<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>"#).unwrap();
+        zip.start_file("xl/workbook.xml", opts).unwrap();
+        zip.write_all(br#"<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>"#).unwrap();
+        zip.start_file("xl/_rels/workbook.xml.rels", opts).unwrap();
+        zip.write_all(br#"<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#).unwrap();
+        zip.start_file("xl/worksheets/sheet1.xml", opts).unwrap();
+        zip.write_all(br#"<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData/></worksheet>"#).unwrap();
+        zip.start_file("xl/vbaProject.bin", opts).unwrap();
+        zip.write_all(b"FAKE_VBA_BINARY").unwrap();
+        zip.finish().unwrap();
+    }
+
+    #[test]
+    fn inspect_macro_xlsx_saves_blockers_and_replacing_file_drops_old_digest() {
+        let csv = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/synthetic/s0/s0_left.csv");
+        let other = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/synthetic/s0/s0_right_reordered.csv");
+        let macro_path =
+            std::env::temp_dir().join(format!("datarepro-macro-{}.xlsx", uuid::Uuid::new_v4()));
+        write_macro_xlsx(&macro_path);
+        let shared = Arc::new(Mutex::new(Bridge::new(
+            Journal::open(std::path::Path::new(":memory:")).unwrap(),
+        )));
+        let inspect = |id: &str, full: bool| {
+            serde_json::from_value::<EnvelopeRequest>(json!({
+                "operation":"inspect","protocol":1,"request_id":"inspect-d605",
+                "params":{"artifact_id": id, "full_scan": full}
+            }))
+            .unwrap()
+        };
+        let read = |run: &str| {
+            shared
+                .lock()
+                .unwrap()
+                .execute(
+                    &serde_json::from_value(json!({
+                        "operation":"inspect_result","protocol":1,"request_id":"read-d605",
+                        "params":{"run_id": run}
+                    }))
+                    .unwrap(),
+                    None,
+                )
+                .unwrap()
+                .data
+                .unwrap()
+        };
+        let first_id = shared.lock().unwrap().register(csv).unwrap();
+        let first =
+            Bridge::start_inspect(&shared, &inspect(&first_id, true), dummy_channel()).unwrap();
+        let first_run = first.data.unwrap()["run_id"].as_str().unwrap().to_string();
+        wait_terminal(&shared, &first_run);
+        let first_result = read(&first_run);
+        let first_digest = first_result["input_digest"].as_str().unwrap().to_string();
+        assert_eq!(first_result["ok"], true);
+        let second_id = shared.lock().unwrap().register(other).unwrap();
+        let second =
+            Bridge::start_inspect(&shared, &inspect(&second_id, true), dummy_channel()).unwrap();
+        let second_run = second.data.unwrap()["run_id"].as_str().unwrap().to_string();
+        wait_terminal(&shared, &second_run);
+        let second_result = read(&second_run);
+        assert_ne!(second_result["input_digest"], first_digest);
+        assert_eq!(second_result["scanned_rows"], 10);
+        let macro_id = shared.lock().unwrap().register(macro_path.clone()).unwrap();
+        let blocked =
+            Bridge::start_inspect(&shared, &inspect(&macro_id, true), dummy_channel()).unwrap();
+        let blocked_run = blocked.data.unwrap()["run_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let page = wait_terminal(&shared, &blocked_run);
+        assert_eq!(
+            page["events"].as_array().unwrap().last().unwrap()["payload"]["exit_code"],
+            2
+        );
+        let blocked_result = read(&blocked_run);
+        assert_eq!(blocked_result["ok"], false);
+        assert!(blocked_result["blockers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|b| b["kind"] == "macro" && b["location"] == "xl/vbaProject.bin"));
+        let _ = std::fs::remove_file(macro_path);
     }
 }

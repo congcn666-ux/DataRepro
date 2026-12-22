@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D6-05](docs/tasks/records/D6-05.md) 在 feat/d6-05-inspect-page。D6-04 已合入 main 4d6a37c，先扩展桌面 inspect 摘要与阻断结果，再做剖析页。
+**下一步**　[D6-05](docs/tasks/records/D6-05.md) 在 feat/d6-05-inspect-page。inspect 已返回采样/全量列风险和宏阻断，接着做剖析页与窗口验证。
 
 ## 换模型先核对
 

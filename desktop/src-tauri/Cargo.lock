@@ -881,6 +881,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "uuid",
+ "zip 2.6.1",
 ]
 
 [[package]]
