@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d4-02-freeze-target` 继续 [D4-02](docs/tasks/records/D4-02.md)。合取判定已通过 F09-T01/T03。下一步把冻结目标落到运行目录，并用 S1 差异复跑。
+**下一步**　在 `feat/d4-02-freeze-target` 继续 [D4-02](docs/tasks/records/D4-02.md)。S1 组合目标已写入运行目录并复判。下一步做全量回归并准备验收。
 
 ## 换模型先核对
 
