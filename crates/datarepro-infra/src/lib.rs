@@ -11,6 +11,7 @@ pub mod hash;
 pub mod history_store;
 pub mod input_intake;
 pub mod inspect_service;
+pub mod invocation;
 pub mod profiler_runner;
 pub mod project_lock;
 pub mod project_store;
