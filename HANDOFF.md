@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d3-07-adapter-selfcheck` 继续 [D3-07](docs/tasks/records/D3-07.md)。未声明重置时自检禁用约简。下一步用样例 A 对空表和小表各跑两轮。
+**下一步**　在 `feat/d3-07-adapter-selfcheck` 继续 [D3-07](docs/tasks/records/D3-07.md)。样例 A 两轮自检已稳定。下一步对 Python 与 Java 包装器各做两轮自检，再跑全量回归。
 
 ## 换模型先核对
 
