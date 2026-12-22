@@ -467,6 +467,36 @@ impl DiffStore {
             has_more,
         })
     }
+
+    /// 按稳定序号读取一次运行的全部差异项，供目标冻结与合取判定使用。
+    pub fn list_all_diff_items(&self, run_id: &str) -> Result<Vec<DiffItem>, DiffStoreError> {
+        let exists: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT 1 FROM diff_runs WHERE run_id = ?1",
+                params![run_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if exists.is_none() {
+            return Err(DiffStoreError::RunNotFound(run_id.to_string()));
+        }
+        let mut stmt = self.conn.prepare(
+            "SELECT diff_id, kind, severity, key_token, field,
+                    left_ordinals_json, right_ordinals_json,
+                    left_value, right_value, left_canonical_value, right_canonical_value,
+                    matched_rule_id, detail
+             FROM diff_items
+             WHERE run_id = ?1
+             ORDER BY seq ASC",
+        )?;
+        let mut rows = stmt.query(params![run_id])?;
+        let mut items = Vec::new();
+        while let Some(row) = rows.next()? {
+            items.push(row_to_diff_item(row)?);
+        }
+        Ok(items)
+    }
 }
 
 fn encode_cursor(filter_fp: &str, last_seq: i64) -> String {

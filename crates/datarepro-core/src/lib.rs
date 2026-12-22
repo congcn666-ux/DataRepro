@@ -14,6 +14,7 @@ pub mod report;
 pub mod rules;
 pub mod source_trace;
 pub mod tabular;
+pub mod target;
 
 use serde::{Deserialize, Serialize};
 

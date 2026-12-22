@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　D4-01 已在 `feat/d4-01-source-trace` 验收。全量回归通过。下一步开 PR 合入 main，随后开始 D4-02。
+**下一步**　D4-02 已在 `feat/d4-02-freeze-target` 验收。全量回归通过。下一步开 PR 合入 main，随后开始 D4-03。
 
 ## 换模型先核对
 
