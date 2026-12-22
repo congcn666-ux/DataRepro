@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d4-06-chunk-search` 继续 [D4-06](docs/tasks/records/D4-06.md)。分块删行判定表已通过，下一步全量回归并验收。
+**下一步**　D4-06 已在 `feat/d4-06-chunk-search` 验收，待 PR 合入 `main` 后开始 [D4-07](docs/tasks/D4.md#d4-07)。
 
 ## 换模型先核对
 
