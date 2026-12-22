@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d3-01-adapter-registry` 继续 [D3-01](docs/tasks/records/D3-01.md)。只读校验和伪造指纹反例通过，下一步全量验证与文档。
+**下一步**　[D3-01](docs/tasks/records/D3-01.md) 在 `feat/d3-01-adapter-registry` 通过本地验收（81 条测试、格式及严格 Clippy）。核对合入后从 main 开始 [D3-02](docs/tasks/D3.md#d3-02)。
 
 ## 换模型先核对
 
