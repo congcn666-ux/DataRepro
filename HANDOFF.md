@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D4-10](docs/tasks/records/D4-10.md) 已在 `feat/d4-10-event-recover` 验收。在 598d40b 全量回归通过。下一步开 PR 合入 main，随后从 main 开始 D4-11。
+**下一步**　在 `feat/d4-11-reduce-cli` 继续 [D4-11](docs/tasks/records/D4-11.md)。D4-10 已合入 main `1e6ce29`。下一步开放按已完成运行冻结组合目标，并拒绝无重放入口的约简。
 
 ## 换模型先核对
 
