@@ -57,6 +57,17 @@ fn probe(path: &Path) {
             }
             fs::write("ack", b"done").unwrap();
         }
+        #[cfg(windows)]
+        "hold_pipe" => {
+            use std::os::windows::io::AsRawHandle;
+            // 把本进程标准输出句柄交给测试驱动复制。驱动在作业外继续持有写端，
+            // 用来模拟回收后仍无法确认管道排空的隔离路径。
+            let handle = io::stdout().as_raw_handle() as usize;
+            fs::write("pipe.handle", format!("{} {handle}", process::id())).unwrap();
+            loop {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        }
         "fail" => {
             eprintln!("ERROR: SECRET-ROW");
             process::exit(17);
@@ -177,6 +188,107 @@ fn verify_tree(
     control.wait().unwrap();
 }
 
+#[cfg(windows)]
+fn verify_quarantine(
+    root: &Path,
+    inputs: &FrozenInputs,
+    pin: &datarepro_infra::adapter_registry::AdapterRef,
+    csv: &Path,
+) {
+    use datarepro_infra::invocation::InvocationError;
+    use std::{
+        os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
+        thread,
+        time::{Duration as Span, Instant},
+    };
+    use windows_sys::Win32::{
+        Foundation::{DuplicateHandle, DUPLICATE_SAME_ACCESS, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT},
+        System::Threading::{
+            GetCurrentProcess, OpenProcess, WaitForSingleObject, PROCESS_DUP_HANDLE,
+            PROCESS_SYNCHRONIZE,
+        },
+    };
+    let w = inputs
+        .prepare(root, "hold_pipe", Utc::now() + Duration::seconds(30))
+        .unwrap();
+    let limits = ProcessLimits {
+        timeout: Span::from_millis(2500),
+        grace: Span::from_millis(150),
+    };
+    thread::scope(|scope| {
+        let runner =
+            scope.spawn(|| run_with_limits(&w, pin, 42, &Default::default(), limits).unwrap());
+        let start = Instant::now();
+        let marker = w.root().join("work/pipe.handle");
+        while !marker.exists() {
+            assert!(start.elapsed() < Span::from_secs(5) && !runner.is_finished());
+            thread::sleep(Span::from_millis(5));
+        }
+        let text = fs::read_to_string(&marker).unwrap();
+        let mut parts = text.split_whitespace();
+        let pid: u32 = parts.next().unwrap().parse().unwrap();
+        let remote: usize = parts.next().unwrap().parse().unwrap();
+        // SAFETY: 只复制本次探针的标准输出写端，并保留到监管返回之后。
+        let (held, waiter) = unsafe {
+            let process = OpenProcess(PROCESS_DUP_HANDLE | PROCESS_SYNCHRONIZE, 0, pid);
+            assert!(!process.is_null());
+            let process = OwnedHandle::from_raw_handle(process);
+            let mut local: HANDLE = std::ptr::null_mut();
+            assert_ne!(
+                DuplicateHandle(
+                    process.as_raw_handle(),
+                    remote as HANDLE,
+                    GetCurrentProcess(),
+                    &mut local,
+                    0,
+                    0,
+                    DUPLICATE_SAME_ACCESS,
+                ),
+                0
+            );
+            assert!(!local.is_null());
+            assert_eq!(
+                WaitForSingleObject(process.as_raw_handle(), 0),
+                WAIT_TIMEOUT
+            );
+            (OwnedHandle::from_raw_handle(local), process)
+        };
+        let result = runner.join().unwrap();
+        assert_eq!(
+            unsafe { WaitForSingleObject(waiter.as_raw_handle(), 1000) },
+            WAIT_OBJECT_0
+        );
+        drop(held);
+        assert_eq!(result.pid, Some(pid));
+        assert!(result.forced && result.quarantined);
+        assert!(w.root().join("QUARANTINED").is_file());
+        assert!(w.root().is_dir());
+        let diagnostic = result.failure.as_ref().unwrap();
+        assert_eq!(diagnostic.category, ErrorCategory::Timeout);
+        assert!(diagnostic.message.contains("工作区已隔离"));
+        let raw = fs::read_to_string(w.root().join("process.json")).unwrap();
+        assert!(raw.contains("\"quarantined\": true"));
+        assert!(!w.request_cancel().unwrap());
+        assert!(matches!(
+            run_adapter(&w, pin, 42, &Default::default()),
+            Err(InvocationError::Invalid("工作区已隔离，禁止复用"))
+        ));
+        assert!(matches!(
+            w.prepare_command(pin, 42, &Default::default()),
+            Err(InvocationError::Invalid("工作区已隔离，禁止复用"))
+        ));
+        println!(
+            "hold_pipe {} pid={pid} quarantined elapsed={}ms dir kept",
+            result.invocation_id, result.elapsed_ms
+        );
+    });
+    fs::set_permissions(
+        &w.request().input_path,
+        csv.metadata().unwrap().permissions(),
+    )
+    .unwrap();
+}
+
 fn driver() {
     let root = env::current_dir().unwrap();
     for key in ["LOCALAPPDATA", "XDG_DATA_HOME"] {
@@ -204,6 +316,8 @@ fn driver() {
     let inputs = FrozenInputs::freeze(&csv, &seed).unwrap();
     #[cfg(windows)]
     verify_tree(&root, &inputs, &pin, &csv);
+    #[cfg(windows)]
+    verify_quarantine(&root, &inputs, &pin, &csv);
     assert_eq!(ProcessLimits::default().timeout.as_secs(), 30);
     for mode in ["pre_cancel", "expired", "cooperate"] {
         let w = inputs

@@ -260,6 +260,9 @@ pub fn run_with_limits(
     test_env: &BTreeMap<String, String>,
     mut limits: ProcessLimits,
 ) -> Result<ProcessResult, InvocationError> {
+    if workspace.root().join("QUARANTINED").try_exists()? {
+        return Err(InvocationError::Invalid("工作区已隔离，禁止复用"));
+    }
     let mut command = workspace.prepare_command(reference, random_seed, test_env)?;
     command
         .arg("--request")

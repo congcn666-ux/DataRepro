@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d3-05-process-tree` 继续 [D3-05](docs/tasks/records/D3-05.md)。严格 Clippy 通过，下一步测试隔离标记。
+**下一步**　在 `feat/d3-05-process-tree` 继续 [D3-05](docs/tasks/records/D3-05.md)。隔离标记已测，下一步全量回归、开 PR 并验收合并。
 
 ## 换模型先核对
 
