@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D4-12](docs/tasks/records/D4-12.md) 已在 `feat/d4-12-reduce-enum` 验收。在 3fea791 全量回归通过。下一步开 PR 合入 main。D4-13 仍待启用，随后从 main 开始 D4-14。
+**下一步**　[D4-14](docs/tasks/records/D4-14.md) 已在 `feat/d4-14-stage-acceptance` 验收。在 fd00051 全量回归通过。下一步开 PR 合入 main。D4-13 仍待启用，随后从 main 开始 D5-01。
 
 ## 换模型先核对
 

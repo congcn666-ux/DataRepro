@@ -44,6 +44,7 @@ pub enum ReduceVerifyError {
 pub struct ReduceVerifyRequest {
     pub baseline: BaselineCheckRequest,
     pub budget: ReduceBudget,
+    pub cache_enabled: bool,
 }
 
 /// 一次独立重放记录。
@@ -60,6 +61,13 @@ pub struct ReduceVerifyReport {
     pub search_best_rows: Vec<u64>,
     pub search_judgments: u64,
     pub search_trials: Vec<SearchTrial>,
+    pub cache_enabled: bool,
+    pub search_logical_judgments: u64,
+    pub search_cache_hits: u64,
+    pub search_process_launches: u64,
+    pub verdict_hits: u64,
+    pub verdict_misses: u64,
+    pub verdict_unknowns: u64,
     pub product_path: PathBuf,
     pub product_digest: String,
     pub mapping: Vec<CandidateRowMap>,
@@ -102,7 +110,11 @@ pub fn run_reduce_verify(
     };
 
     let started = Instant::now();
-    let mut cache = CandidateCache::default();
+    let mut cache = if req.cache_enabled {
+        CandidateCache::default()
+    } else {
+        CandidateCache::disabled()
+    };
     let mut seq = 0_u64;
     let search = run_budgeted_search(
         &rows,
@@ -119,6 +131,9 @@ pub fn run_reduce_verify(
             }
         },
     );
+
+    let search_stats = cache.stats();
+    let (verdict_hits, verdict_misses, verdict_unknowns) = count_verdicts(&search.trials);
 
     if search.stop_reason != ReduceStopReason::SearchFinished {
         let product_path = req.baseline.work_dir.join("final.csv");
@@ -146,6 +161,13 @@ pub fn run_reduce_verify(
             search_best_rows: search.best_rows,
             search_judgments: search.judgments,
             search_trials: search.trials,
+            cache_enabled: req.cache_enabled,
+            search_logical_judgments: search_stats.logical_judgments,
+            search_cache_hits: search_stats.cache_hits,
+            search_process_launches: search_stats.process_launches,
+            verdict_hits,
+            verdict_misses,
+            verdict_unknowns,
             product_path,
             product_digest: rebuilt.output_digest,
             mapping: rebuilt.mapping,
@@ -210,6 +232,13 @@ pub fn run_reduce_verify(
         search_best_rows: search.best_rows,
         search_judgments: search.judgments,
         search_trials: search.trials,
+        cache_enabled: req.cache_enabled,
+        search_logical_judgments: search_stats.logical_judgments,
+        search_cache_hits: search_stats.cache_hits,
+        search_process_launches: search_stats.process_launches,
+        verdict_hits,
+        verdict_misses,
+        verdict_unknowns,
         product_path,
         product_digest: rebuilt.output_digest,
         mapping: rebuilt.mapping,
@@ -221,6 +250,20 @@ pub fn run_reduce_verify(
         stop_reason: ReduceStopReason::SearchFinished,
         success,
     })
+}
+
+fn count_verdicts(trials: &[SearchTrial]) -> (u64, u64, u64) {
+    let mut hits = 0;
+    let mut misses = 0;
+    let mut unknowns = 0;
+    for trial in trials {
+        match trial.verdict {
+            CandidateVerdictKind::Hit => hits += 1,
+            CandidateVerdictKind::Miss => misses += 1,
+            CandidateVerdictKind::Unknown => unknowns += 1,
+        }
+    }
+    (hits, misses, unknowns)
 }
 
 fn judge_rows(

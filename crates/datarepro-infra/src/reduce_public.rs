@@ -64,6 +64,7 @@ pub struct PublicReduceRequest {
     pub budget: ReduceBudget,
     pub strategy: String,
     pub work_dir: PathBuf,
+    pub cache_enabled: bool,
 }
 
 /// 公开约简结果。完整案例给出行数、核验状态和样本位置。
@@ -78,6 +79,16 @@ pub struct PublicReduceReport {
     pub stop_reason: ReduceStopReason,
     pub success: bool,
     pub exit_code: i32,
+    pub cache_enabled: bool,
+    pub search_judgments: u64,
+    pub search_cache_hits: u64,
+    pub search_process_launches: u64,
+    pub verdict_hits: u64,
+    pub verdict_misses: u64,
+    pub verdict_unknowns: u64,
+    pub origin_rows: Vec<u64>,
+    pub minimality: Option<String>,
+    pub stability: Option<String>,
     pub events: Vec<RunEvent>,
 }
 
@@ -162,6 +173,7 @@ pub fn run_public_reduce(
             csv_options: CsvReadOptions::default(),
         },
         budget: req.budget,
+        cache_enabled: req.cache_enabled,
     })
     .map_err(|err| PublicReduceError::Failed(err.to_string()))?;
 
@@ -204,6 +216,26 @@ pub fn run_public_reduce(
         stop_reason: verify.stop_reason,
         success,
         exit_code: exit.as_i32(),
+        cache_enabled: verify.cache_enabled,
+        search_judgments: verify.search_judgments,
+        search_cache_hits: verify.search_cache_hits,
+        search_process_launches: verify.search_process_launches,
+        verdict_hits: verify.verdict_hits,
+        verdict_misses: verify.verdict_misses,
+        verdict_unknowns: verify.verdict_unknowns,
+        origin_rows: verify
+            .mapping
+            .iter()
+            .map(|row| row.origin_logical_row)
+            .collect(),
+        minimality: verify
+            .recheck
+            .as_ref()
+            .map(|recheck| format!("{:?}", recheck.minimality).to_lowercase()),
+        stability: verify
+            .stability
+            .as_ref()
+            .map(|stability| format!("{:?}", stability.kind).to_lowercase()),
         events: log.events().to_vec(),
     })
 }

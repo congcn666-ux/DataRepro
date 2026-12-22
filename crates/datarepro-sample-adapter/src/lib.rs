@@ -42,13 +42,26 @@ impl Variant {
 }
 
 pub fn launch(fixed: Option<Variant>) {
-    if let Err(err) = run(fixed) {
+    if let Err(err) = execute(fixed, None, CommitStatus::Committed) {
         eprintln!("sample-adapter 错误: {err}");
         process::exit(1);
     }
 }
 
-fn run(fixed: Option<Variant>) -> Result<(), String> {
+/// 按指定变体执行一次导入。`build_id` 为空时使用样例默认构建标识。
+pub fn execute(
+    fixed: Option<Variant>,
+    build_id: Option<&str>,
+    commit_status: CommitStatus,
+) -> Result<(), String> {
+    run(fixed, build_id, commit_status)
+}
+
+fn run(
+    fixed: Option<Variant>,
+    build_id_override: Option<&str>,
+    commit_status: CommitStatus,
+) -> Result<(), String> {
     let args: Vec<String> = env::args().skip(1).collect();
     let mut variant = fixed;
     let mut request_path: Option<PathBuf> = None;
@@ -109,12 +122,14 @@ fn run(fixed: Option<Variant>) -> Result<(), String> {
     // 2. 在本次独立 work_dir 内执行导入并持久化已提交状态
     let db_path = work_dir.join("products.sqlite");
     let committed_count = import_csv(&input_path, &db_path, variant).map_err(|e| e.to_string())?;
+    let build_id = build_id_override.unwrap_or_else(|| variant.build_id());
     let committed_store_path = work_dir.join("committed_state.json");
     let state_payload = serde_json::json!({
         "invocation_id": req.invocation_id,
-        "build_id": variant.build_id(),
+        "build_id": build_id,
         "seed_digest": sha256_file_prefixed(&seed_copy)?,
         "committed_row_count": committed_count,
+        "commit_status": commit_status,
     });
     fs::write(
         &committed_store_path,
@@ -132,9 +147,9 @@ fn run(fixed: Option<Variant>) -> Result<(), String> {
         protocol: NegotiatedVersion(ProtocolVersion::v1()),
         source_kind: SnapshotSourceKind::CommittedImport,
         invocation_id: Some(req.invocation_id),
-        build_id: Some(variant.build_id().to_string()),
+        build_id: Some(build_id.to_string()),
         status: InvocationStatus::Succeeded,
-        commit_status: CommitStatus::Committed,
+        commit_status,
         row_count: committed_count,
         fields: vec![
             FieldSchema {
