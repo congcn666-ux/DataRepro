@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d4-08-budget-checkpoint` 继续 [D4-08](docs/tasks/records/D4-08.md)。核心预算与检查点已通过，下一步保存并校验最佳磁盘副本。
+**下一步**　在 `feat/d4-08-budget-checkpoint` 继续 [D4-08](docs/tasks/records/D4-08.md)。预算、取消与最佳副本校验已通过全量回归，下一步验收并开 PR。
 
 ## 换模型先核对
 
