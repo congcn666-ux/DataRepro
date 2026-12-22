@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d3-02-product-adapters` 继续 [D3-02](docs/tasks/records/D3-02.md)。S1 和反序逐行核验通过，待 release 构建和全量回归。
+**下一步**　[D3-02](docs/tasks/records/D3-02.md) 在 `feat/d3-02-product-adapters` 通过本地验收（85 条测试、4 条 release 专项、格式及严格 Clippy）。核对合入后从 main 开始 [D3-03](docs/tasks/D3.md#d3-03)。
 
 ## 换模型先核对
 
