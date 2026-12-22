@@ -12,6 +12,7 @@ use datarepro_infra::case_expect::{
 use datarepro_infra::case_pack::{write_case_pack, WriteCasePackRequest};
 use datarepro_infra::diff_store::DiffStore;
 use datarepro_infra::dual_compare::load_adapter_ref;
+use datarepro_infra::hash::sha256_file_prefixed;
 use serde_json::Value;
 use std::{
     collections::BTreeMap,
@@ -169,6 +170,24 @@ fn sku_token(sku: &str) -> String {
     let mut fields = BTreeMap::new();
     fields.insert("sku".into(), CanonicalValue::Text(sku.into()));
     CompositeKey::build(&["sku".into()], &fields).unwrap().token
+}
+
+fn install_s3(root: &Path, mode: &str, build: &str) -> PathBuf {
+    let dir = root.join(format!("s3-{mode}"));
+    fs::create_dir(&dir).unwrap();
+    let exe = dir.join(if cfg!(windows) { "s3.exe" } else { "s3" });
+    fs::copy(adapter_bin("datarepro-s3-adapter"), &exe).unwrap();
+    fs::write(dir.join("s3.mode"), mode).unwrap();
+    fs::write(dir.join("s3.build"), build).unwrap();
+    exe
+}
+
+fn copy_pack(src: &Path, dst: &Path) {
+    fs::create_dir(dst).unwrap();
+    for entry in fs::read_dir(src).unwrap() {
+        let entry = entry.unwrap();
+        fs::copy(entry.path(), dst.join(entry.file_name())).unwrap();
+    }
 }
 
 #[test]
@@ -395,5 +414,96 @@ fn defect_b_reproduces_then_publishes_without_overwrite() {
     assert!(
         summary.contains("指纹") || summary.contains("未精确复现") || summary.contains("正向预期"),
         "{same_side}"
+    );
+
+    let empty_pack = root.join("pack-empty");
+    copy_pack(&root.join("pack"), &empty_pack);
+    let expected_path = empty_pack.join("expected.json");
+    let mut expected: Value = serde_json::from_slice(&fs::read(&expected_path).unwrap()).unwrap();
+    expected["positives"] = serde_json::json!([]);
+    fs::write(
+        &expected_path,
+        serde_json::to_vec_pretty(&expected).unwrap(),
+    )
+    .unwrap();
+    let mut manifest: Value =
+        serde_json::from_slice(&fs::read(empty_pack.join("manifest.json")).unwrap()).unwrap();
+    manifest["positives"] = serde_json::json!([]);
+    manifest["expected_digest"] = serde_json::json!(sha256_file_prefixed(&expected_path).unwrap());
+    fs::write(
+        empty_pack.join("manifest.json"),
+        serde_json::to_vec_pretty(&manifest).unwrap(),
+    )
+    .unwrap();
+    let empty = cli(
+        &root,
+        &user,
+        &[
+            "case",
+            "--project",
+            "dual",
+            "--pack",
+            "pack-empty",
+            "--case-id",
+            "case-s1-empty",
+            "--left-adapter",
+            left.to_str().unwrap(),
+            "--right-adapter",
+            right.to_str().unwrap(),
+            "--work-dir",
+            "case-publish-empty",
+        ],
+        2,
+    );
+    assert!(
+        empty["summary"].as_str().unwrap().contains("空断言"),
+        "{empty}"
+    );
+
+    let timeout_exe = install_s3(&root, "timeout", "s3-timeout");
+    let timeout_pin = register(
+        &root,
+        &user,
+        "sample-timeout",
+        timeout_exe.to_str().unwrap(),
+        "s3-timeout",
+    );
+    let timeout_ref = load_adapter_ref(&timeout_pin).unwrap();
+    let timeout_pack = root.join("pack-timeout");
+    copy_pack(&root.join("pack"), &timeout_pack);
+    let mut timeout_manifest: Value =
+        serde_json::from_slice(&fs::read(timeout_pack.join("manifest.json")).unwrap()).unwrap();
+    timeout_manifest["right_adapter"]["alias"] = serde_json::json!("sample-timeout");
+    timeout_manifest["right_adapter"]["fingerprint"] = serde_json::json!(timeout_ref.fingerprint);
+    fs::write(
+        timeout_pack.join("manifest.json"),
+        serde_json::to_vec_pretty(&timeout_manifest).unwrap(),
+    )
+    .unwrap();
+    let timeout = cli(
+        &root,
+        &user,
+        &[
+            "case",
+            "--project",
+            "dual",
+            "--pack",
+            "pack-timeout",
+            "--case-id",
+            "case-s1-timeout",
+            "--left-adapter",
+            left.to_str().unwrap(),
+            "--right-adapter",
+            timeout_pin.to_str().unwrap(),
+            "--work-dir",
+            "case-publish-timeout",
+            "--timeout-ms",
+            "1500",
+        ],
+        2,
+    );
+    assert!(
+        timeout["summary"].as_str().unwrap().contains("运行异常"),
+        "{timeout}"
     );
 }
