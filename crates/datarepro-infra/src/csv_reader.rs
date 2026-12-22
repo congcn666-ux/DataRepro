@@ -4,6 +4,7 @@
 //! - 支持 UTF-8 与可选 UTF-8 BOM（自动剥离 BOM 且记录 `has_utf8_bom`）；
 //! - 基于字节偏移流式统计真实换行（兼容 `\r\n`、`\n`、`\r`），精确给出逻辑记录号（1-based）与物理起止行号；
 //! - 严格检查空文件、空表头名、重复表头名、非法 UTF-8 编码位置及每行列宽；
+//! - `csv` 默认丢弃真空行，读取时按物理行缺口补回中间空行，尾部空白不计入数据行；
 //! - 默认将所有单元格保留为原始文本（`"00123"` 绝不转成数字，空字段默认空文本 `""`，仅显式配置 `null_markers` 才转 `Null`）。
 
 use std::cell::RefCell;
@@ -67,10 +68,14 @@ struct NewlineTracker {
     consumed_newlines: u64,
     /// 尚未被记录消费的换行结束字节偏移队列（每个偏移表示该换行完成后的字节位置）。
     pending_newline_ends: VecDeque<u64>,
+    /// 已读字节窗口，用于把 csv 记录位置从被跳过的空行推进到真实记录起点。
+    log_start: u64,
+    log: Vec<u8>,
 }
 
 impl NewlineTracker {
     fn feed(&mut self, chunk: &[u8]) {
+        self.log.extend_from_slice(chunk);
         for &b in chunk {
             let next_offset = self.total_bytes_read + 1;
             if self.prev_was_cr && b == b'\n' {
@@ -87,6 +92,43 @@ impl NewlineTracker {
                 self.prev_was_cr = false;
             }
             self.total_bytes_read = next_offset;
+        }
+    }
+
+    fn byte_at(&self, offset: u64) -> Option<u8> {
+        if offset < self.log_start {
+            return None;
+        }
+        self.log.get((offset - self.log_start) as usize).copied()
+    }
+
+    /// csv 记录位置可能落在被忽略的空行上，推进到下一条真实记录的首字节。
+    fn skip_empty_line_prefix(&self, mut offset: u64) -> u64 {
+        loop {
+            match self.byte_at(offset) {
+                Some(b'\n') => offset += 1,
+                Some(b'\r') => {
+                    offset += 1;
+                    if self.byte_at(offset) == Some(b'\n') {
+                        offset += 1;
+                    }
+                }
+                _ => return offset,
+            }
+        }
+    }
+
+    fn retain_from(&mut self, offset: u64) {
+        if offset <= self.log_start {
+            return;
+        }
+        let drop = (offset - self.log_start) as usize;
+        if drop >= self.log.len() {
+            self.log.clear();
+            self.log_start = offset;
+        } else {
+            self.log.drain(..drop);
+            self.log_start = offset;
         }
     }
 
@@ -128,6 +170,9 @@ pub struct CsvStreamReader<R: Read> {
     next_logical_row: u64,
     raw_record: csv::ByteRecord,
     eof: bool,
+    /// `csv` 默认丢弃真空行；用物理行缺口把中间空行补回队列。
+    pending_rows: VecDeque<TabularRow>,
+    last_physical_end_row: u64,
 }
 
 impl CsvStreamReader<BufReader<File>> {
@@ -171,7 +216,6 @@ impl<R: Read> CsvStreamReader<R> {
         let mut csv_reader = builder.from_reader(tracked);
         let mut header_rec = csv::ByteRecord::new();
 
-        let header_byte = csv_reader.position().byte();
         let has_first = csv_reader
             .read_byte_record(&mut header_rec)
             .map_err(map_csv_err)?;
@@ -179,7 +223,16 @@ impl<R: Read> CsvStreamReader<R> {
             return Err(CsvReadError::EmptyFile);
         }
 
+        // csv 会跳过前导空行，记录位置仍停在空行起点，需推进到真实表头字节。
+        let header_byte = {
+            let raw = header_rec
+                .position()
+                .map(|pos| pos.byte())
+                .unwrap_or_else(|| csv_reader.position().byte());
+            tracker.borrow().skip_empty_line_prefix(raw)
+        };
         let header_start = tracker.borrow_mut().physical_line_at_byte(header_byte);
+        tracker.borrow_mut().retain_from(header_byte);
 
         let mut header_embedded_newlines: u64 = 0;
         let mut columns = Vec::with_capacity(header_rec.len());
@@ -216,6 +269,7 @@ impl<R: Read> CsvStreamReader<R> {
             header_physical_start_row: header_start,
             header_physical_end_row: header_start + header_embedded_newlines,
         };
+        let last_physical_end_row = header.header_physical_end_row;
 
         Ok(Self {
             reader: csv_reader,
@@ -225,6 +279,8 @@ impl<R: Read> CsvStreamReader<R> {
             next_logical_row: 1,
             raw_record: csv::ByteRecord::new(),
             eof: false,
+            pending_rows: VecDeque::new(),
+            last_physical_end_row,
         })
     }
 
@@ -234,11 +290,16 @@ impl<R: Read> CsvStreamReader<R> {
     }
 
     /// 读取下一条逻辑数据记录；到达文件末尾返回 `Ok(None)`。
+    ///
+    /// 中间空行会作为 `is_blank_row` 记录返回。文件末尾被解析器跳过的空白不计入数据行。
     pub fn next_row(&mut self) -> Result<Option<TabularRow>, CsvReadError> {
+        if let Some(row) = self.pending_rows.pop_front() {
+            return Ok(Some(row));
+        }
         if self.eof {
             return Ok(None);
         }
-        let start_byte = self.reader.position().byte();
+
         let read = self
             .reader
             .read_byte_record(&mut self.raw_record)
@@ -248,10 +309,20 @@ impl<R: Read> CsvStreamReader<R> {
             return Ok(None);
         }
 
+        let start_byte = {
+            let raw = self
+                .raw_record
+                .position()
+                .map(|pos| pos.byte())
+                .unwrap_or_else(|| self.reader.position().byte());
+            self.tracker.borrow().skip_empty_line_prefix(raw)
+        };
+        let physical_start_row = self.tracker.borrow_mut().physical_line_at_byte(start_byte);
+        self.tracker.borrow_mut().retain_from(start_byte);
+        self.enqueue_skipped_blank_rows(physical_start_row);
+
         let logical_row = self.next_logical_row;
         self.next_logical_row += 1;
-
-        let physical_start_row = self.tracker.borrow_mut().physical_line_at_byte(start_byte);
 
         let expected_cols = self.header.columns.len();
         let actual_cols = self.raw_record.len();
@@ -270,49 +341,75 @@ impl<R: Read> CsvStreamReader<R> {
             decoded.push(s);
         }
         let physical_end_row = physical_start_row + embedded_newlines;
+        self.last_physical_end_row = physical_end_row;
 
         // 全空行保留（不静默删除）
         let is_single_empty_line = actual_cols == 1 && decoded[0].is_empty() && expected_cols > 1;
-        if is_single_empty_line {
-            return Ok(Some(TabularRow {
+        let row = if is_single_empty_line {
+            TabularRow {
                 logical_row,
                 physical_start_row,
                 physical_end_row,
                 is_blank_row: true,
                 cells: vec![CellRawValue::text(""); expected_cols],
-            }));
-        }
+            }
+        } else {
+            if actual_cols != expected_cols {
+                return Err(CsvReadError::ColumnCountMismatch {
+                    logical_row,
+                    physical_start_row,
+                    physical_end_row,
+                    expected: expected_cols,
+                    actual: actual_cols,
+                });
+            }
 
-        if actual_cols != expected_cols {
-            return Err(CsvReadError::ColumnCountMismatch {
+            let mut all_empty = true;
+            let mut cells = Vec::with_capacity(expected_cols);
+            for raw_text in decoded {
+                if !raw_text.is_empty() {
+                    all_empty = false;
+                }
+                if self.options.null_markers.iter().any(|m| m == raw_text) {
+                    cells.push(CellRawValue::Null);
+                } else {
+                    cells.push(CellRawValue::text(raw_text));
+                }
+            }
+
+            TabularRow {
                 logical_row,
                 physical_start_row,
                 physical_end_row,
-                expected: expected_cols,
-                actual: actual_cols,
+                is_blank_row: all_empty,
+                cells,
+            }
+        };
+
+        if let Some(blank) = self.pending_rows.pop_front() {
+            self.pending_rows.push_back(row);
+            Ok(Some(blank))
+        } else {
+            Ok(Some(row))
+        }
+    }
+
+    fn enqueue_skipped_blank_rows(&mut self, next_physical_start: u64) {
+        let expected_cols = self.header.columns.len();
+        let mut physical = self.last_physical_end_row + 1;
+        while physical < next_physical_start {
+            let logical_row = self.next_logical_row;
+            self.next_logical_row += 1;
+            self.pending_rows.push_back(TabularRow {
+                logical_row,
+                physical_start_row: physical,
+                physical_end_row: physical,
+                is_blank_row: true,
+                cells: vec![CellRawValue::text(""); expected_cols],
             });
+            physical += 1;
         }
-
-        let mut all_empty = true;
-        let mut cells = Vec::with_capacity(expected_cols);
-        for raw_text in decoded {
-            if !raw_text.is_empty() {
-                all_empty = false;
-            }
-            if self.options.null_markers.iter().any(|m| m == raw_text) {
-                cells.push(CellRawValue::Null);
-            } else {
-                cells.push(CellRawValue::text(raw_text));
-            }
-        }
-
-        Ok(Some(TabularRow {
-            logical_row,
-            physical_start_row,
-            physical_end_row,
-            is_blank_row: all_empty,
-            cells,
-        }))
+        self.last_physical_end_row = next_physical_start.saturating_sub(1);
     }
 }
 
