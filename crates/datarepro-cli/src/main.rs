@@ -16,6 +16,9 @@ use datarepro_core::report::{ReportBuildOptions, DEFAULT_REPORT_PREVIEW_LIMIT};
 use datarepro_core::tabular::CsvReadOptions;
 use datarepro_core::ExitCode;
 use datarepro_infra::compare_service::{run_snapshot_compare, SnapshotCompareRequest};
+use datarepro_infra::dual_compare::{
+    load_adapter_ref, run_dual_import_compare, DualImportCompareRequest,
+};
 use datarepro_infra::input_intake::OsSpaceChecker;
 use datarepro_infra::inspect_service::{run_inspect, InspectRequest};
 use datarepro_infra::project_store::{ProjectStore, ProjectStoreError};
@@ -151,10 +154,22 @@ struct CompareCliArgs {
     project: PathBuf,
     /// 基准侧（左侧 / A）结果快照文件（CSV 或纯值 XLSX）
     #[arg(long)]
-    left: PathBuf,
+    left: Option<PathBuf>,
     /// 待测侧（右侧 / B）结果快照文件（CSV 或纯值 XLSX）
     #[arg(long)]
-    right: PathBuf,
+    right: Option<PathBuf>,
+    /// 双导入原始输入文件
+    #[arg(long)]
+    input: Option<PathBuf>,
+    /// 双导入共用种子文件
+    #[arg(long)]
+    seed: Option<PathBuf>,
+    /// 左侧已登记适配器引用 JSON
+    #[arg(long)]
+    left_adapter: Option<PathBuf>,
+    /// 右侧已登记适配器引用 JSON
+    #[arg(long)]
+    right_adapter: Option<PathBuf>,
     /// 比较契约 JSON 文件路径（与 --profile-id/--revision 二选一）
     #[arg(long)]
     contract: Option<PathBuf>,
@@ -346,10 +361,89 @@ fn handle_report(args: ReportCliArgs) -> CommandEnvelope {
 }
 
 fn handle_compare(args: CompareCliArgs) -> CommandEnvelope {
+    let snapshot = args.left.is_some() || args.right.is_some();
+    let dual = args.input.is_some()
+        || args.seed.is_some()
+        || args.left_adapter.is_some()
+        || args.right_adapter.is_some();
+    if snapshot && dual {
+        return CommandEnvelope::err(
+            "compare",
+            ExitCode::InvalidInput,
+            ErrorCategory::InvalidInput,
+            "快照模式与双导入模式互斥，不能同时提供结果表和导入入口",
+            None,
+            false,
+        );
+    }
+    if dual {
+        let (Some(input), Some(seed), Some(left_adapter), Some(right_adapter)) =
+            (args.input, args.seed, args.left_adapter, args.right_adapter)
+        else {
+            return CommandEnvelope::err(
+                "compare",
+                ExitCode::InvalidInput,
+                ErrorCategory::InvalidInput,
+                "双导入 compare 需要同时提供 --input、--seed、--left-adapter 与 --right-adapter",
+                None,
+                false,
+            );
+        };
+        let left_ref = match load_adapter_ref(&left_adapter) {
+            Ok(v) => v,
+            Err(fail) => {
+                return CommandEnvelope::err(
+                    "compare",
+                    fail.exit_code,
+                    fail.category,
+                    fail.summary,
+                    fail.detail,
+                    false,
+                )
+            }
+        };
+        let right_ref = match load_adapter_ref(&right_adapter) {
+            Ok(v) => v,
+            Err(fail) => {
+                return CommandEnvelope::err(
+                    "compare",
+                    fail.exit_code,
+                    fail.category,
+                    fail.summary,
+                    fail.detail,
+                    false,
+                )
+            }
+        };
+        let req = DualImportCompareRequest {
+            project_dir: args.project,
+            input_path: input,
+            seed_path: seed,
+            left_adapter: left_ref,
+            right_adapter: right_ref,
+            contract_path: args.contract,
+            profile_id: args.profile_id,
+            profile_revision: args.revision,
+            baseline_label: args.baseline_label,
+            candidate_label: args.candidate_label,
+            request_reduce: args.reduce,
+        };
+        return finish_compare(run_dual_import_compare(&req));
+    }
+    let (Some(left), Some(right)) = (args.left, args.right) else {
+        return CommandEnvelope::err(
+            "compare",
+            ExitCode::InvalidInput,
+            ErrorCategory::InvalidInput,
+            "快照 compare 需要同时提供 --left 与 --right；双导入请提供原件、种子和两个适配器",
+            None,
+            false,
+        );
+    };
     let req = SnapshotCompareRequest {
         project_dir: args.project,
-        left_path: args.left,
-        right_path: args.right,
+        left_path: left,
+        right_path: right,
         contract_path: args.contract,
         profile_id: args.profile_id,
         profile_revision: args.revision,
@@ -359,7 +453,16 @@ fn handle_compare(args: CompareCliArgs) -> CommandEnvelope {
         csv_options: CsvReadOptions::default(),
     };
 
-    match run_snapshot_compare(&req) {
+    finish_compare(run_snapshot_compare(&req))
+}
+
+fn finish_compare(
+    result: Result<
+        datarepro_infra::compare_service::CompareRunResult,
+        datarepro_infra::compare_service::CompareFailure,
+    >,
+) -> CommandEnvelope {
+    match result {
         Ok(result) => {
             let error = match result.exit_label {
                 ExitCode::Ok | ExitCode::BusinessFailure | ExitCode::Incomplete => None,

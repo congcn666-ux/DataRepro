@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d3-08-dual-compare` 继续 [D3-08](docs/tasks/records/D3-08.md)。从 911af91 开工，下一步实现双导入 compare 编排并核对模式互斥。
+**下一步**　在 `feat/d3-08-dual-compare` 继续 [D3-08](docs/tasks/records/D3-08.md)。S1 双导入计数与模式互斥已通过，下一步全量回归并验收。
 
 ## 换模型先核对
 

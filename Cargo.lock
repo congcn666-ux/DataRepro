@@ -381,6 +381,7 @@ dependencies = [
  "datarepro-app",
  "datarepro-core",
  "datarepro-infra",
+ "datarepro-sample-adapter",
  "rust_xlsxwriter",
  "serde_json",
 ]

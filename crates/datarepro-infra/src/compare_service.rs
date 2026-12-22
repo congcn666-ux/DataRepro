@@ -95,6 +95,10 @@ pub struct CompareManifest {
     pub left_commit_status: CommitStatus,
     pub right_commit_status: CommitStatus,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left_invocation_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub right_invocation_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub left_snapshot: Option<PublishedSnapshotManifest>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub right_snapshot: Option<PublishedSnapshotManifest>,
@@ -184,9 +188,23 @@ pub fn run_snapshot_compare(
             detail: None,
         }
     })?;
+    if meta.mode != ProjectMode::SnapshotOnly {
+        return Err(CompareFailure {
+            exit_code: ExitCode::InvalidInput,
+            category: ErrorCategory::InvalidInput,
+            summary: "双导入项目不能使用结果表 compare，请提供原件、种子和两个已登记适配器"
+                .to_string(),
+            detail: Some("snapshot_only 与 dual_import 互斥".into()),
+        });
+    }
 
     // 3. 加载并编译声明式比较契约（契约非法或规则冲突 -> 退出码 2）
-    let (contract, compiled, existing_rev) = resolve_contract(&project, req)?;
+    let (contract, compiled, existing_rev) = resolve_contract(
+        &project,
+        req.contract_path.as_deref(),
+        req.profile_id.as_deref(),
+        req.profile_revision,
+    )?;
 
     // 4. 申请项目单写锁（已被活跃任务占用 -> 退出码 3）
     let liveness = OsProcessLiveness;
@@ -212,17 +230,19 @@ pub fn run_snapshot_compare(
     outcome
 }
 
-type ResolvedContract = (
+pub(crate) type ResolvedContract = (
     CompareContract,
     CompiledContract,
     Option<(String, u32, String)>,
 );
 
-fn resolve_contract(
+pub(crate) fn resolve_contract(
     project: &ProjectStore,
-    req: &SnapshotCompareRequest,
+    contract_path: Option<&Path>,
+    profile_id: Option<&str>,
+    profile_revision: Option<u32>,
 ) -> Result<ResolvedContract, CompareFailure> {
-    if let Some(ref cpath) = req.contract_path {
+    if let Some(cpath) = contract_path {
         if !cpath.exists() || !cpath.is_file() {
             return Err(CompareFailure {
                 exit_code: ExitCode::InvalidInput,
@@ -259,7 +279,7 @@ fn resolve_contract(
         return Ok((contract, compiled, None));
     }
 
-    if let (Some(ref pid), Some(rev)) = (&req.profile_id, req.profile_revision) {
+    if let (Some(pid), Some(rev)) = (profile_id, profile_revision) {
         let saved = project
             .get_profile_revision(pid, rev)
             .map_err(|e| CompareFailure {
@@ -502,6 +522,8 @@ fn execute_locked_compare(
             right_source_kind: SnapshotSourceKind::ExternalExport,
             left_commit_status: CommitStatus::Unverified,
             right_commit_status: CommitStatus::Unverified,
+            left_invocation_id: None,
+            right_invocation_id: None,
             left_snapshot: left_manifest,
             right_snapshot: right_manifest,
             summary: None,
@@ -588,6 +610,8 @@ fn execute_locked_compare(
         right_source_kind: right_m.source_kind,
         left_commit_status: left_m.commit_status,
         right_commit_status: right_m.commit_status,
+        left_invocation_id: None,
+        right_invocation_id: None,
         left_snapshot: Some(left_m),
         right_snapshot: Some(right_m),
         summary: Some(stored_diff.summary.clone()),
@@ -673,7 +697,7 @@ fn ingest_and_publish_side(
         .map_err(|e| e.to_string())
 }
 
-fn write_compare_manifest_atomic(
+pub(crate) fn write_compare_manifest_atomic(
     project: &ProjectStore,
     run_id: &str,
     manifest_abs: &Path,
