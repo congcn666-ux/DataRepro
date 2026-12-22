@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D2-10](docs/tasks/records/D2-10.md) 在 `feat/d2-10-history-cleanup` 通过本地验收（格式、严格 Clippy、76 条测试）。核对 PR 合入后，从同步的 main 开始 [D2-11 离线性能测量](docs/tasks/D2.md#d2-11)。
+**下一步**　在 `feat/d2-11-offline-benchmark` 继续 [D2-11](docs/tasks/records/D2-11.md)。D2-11 已完成本机测量，核对 PR 合入后从 main 开始 [D2-12](docs/tasks/D2.md#d2-12)。
 
 ## 换模型先核对
 
