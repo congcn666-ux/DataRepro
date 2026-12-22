@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d4-03-candidate-rebuild` 继续 [D4-03](docs/tasks/records/D4-03.md)。从 06c11fb 开工。下一步实现 CSV 保序候选重建。
+**下一步**　在 `feat/d4-03-candidate-rebuild` 继续 [D4-03](docs/tasks/records/D4-03.md)。CSV 保序候选重建与中间空行读取已通过，下一步实现 XLSX 候选重建并用 calamine 重读。
 
 ## 换模型先核对
 

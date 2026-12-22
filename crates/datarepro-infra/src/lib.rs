@@ -6,6 +6,7 @@ pub mod adapter_process;
 pub mod adapter_registry;
 pub mod adapter_selfcheck;
 pub mod artifact_publish;
+pub mod candidate_rebuild;
 pub mod commit_accept;
 pub mod compare_service;
 pub mod csv_reader;
