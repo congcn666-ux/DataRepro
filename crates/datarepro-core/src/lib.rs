@@ -9,6 +9,7 @@ pub mod candidate_verdict;
 pub mod canonical;
 pub mod case_expect;
 pub mod case_pack;
+pub mod case_publish;
 pub mod chunk_search;
 pub mod contract;
 pub mod diff;
