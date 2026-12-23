@@ -475,14 +475,11 @@ fn value_label(item: &DiffItem, left: bool) -> String {
     } else {
         item.right_canonical_value.as_deref()
     };
-    if ordinals.is_empty() && raw.is_none() && canonical.is_none() {
+    if ordinals.is_empty() {
         return "无记录".into();
     }
-    if matches!(item.kind, DiffKind::Missing) && !left && ordinals.is_empty() {
-        return "无记录".into();
-    }
-    if matches!(item.kind, DiffKind::Added) && left && ordinals.is_empty() {
-        return "无记录".into();
+    if raw.is_none() && canonical.is_none() {
+        return "有记录".into();
     }
     classify_value(raw, canonical)
 }

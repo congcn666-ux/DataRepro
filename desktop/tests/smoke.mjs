@@ -147,6 +147,144 @@ try {
   const runPng = Buffer.from(await driver.takeScreenshot(), "base64");
   writeFileSync(resolve(out, "window.png"), runPng);
   console.log("WebView2", runPng.readUInt32BE(16), runPng.readUInt32BE(20));
+  const textOf = async (selector) => driver.executeScript(
+    "return document.querySelector(arguments[0])?.innerText ?? ''", selector);
+  const clickText = async (label) => driver.executeScript(`
+    const button = [...document.querySelectorAll("button")].find(item => item.textContent === arguments[0]);
+    if (!button) throw new Error("missing button " + arguments[0]);
+    button.click();
+  `, label);
+  const buttonEnabled = async (label) => driver.executeScript(`
+    const button = [...document.querySelectorAll("button")].find(item => item.textContent === arguments[0]);
+    return Boolean(button && !button.disabled);
+  `, label);
+  try {
+  await clickText("试用差异");
+  await driver.wait(async () => (await driver.findElement(By.css('[role="status"]')).getText()).includes("差异试用"), 15000);
+  await driver.wait(async () => (await textOf(".run-center")).includes("指纹 sha256:"), 15000);
+  await clickText("核对指纹");
+  await driver.wait(async () => (await textOf(".run-center")).includes("两侧指纹可复用") && await buttonEnabled("开始运行"), 10000);
+  await clickText("开始运行");
+  await driver.wait(async () => {
+    const alert = await textOf('[role="alert"]');
+    if (alert) throw new Error(alert);
+    return (await textOf(".run-center")).includes("运行结束");
+  }, 60000);
+  await clickText("打开差异工作台");
+  await driver.wait(async () => (await textOf(".diff-workbench")).includes("已选"), 15000);
+  const selectedCount = async () => Number((await textOf(".diff-workbench")).match(/已选 (\d+)/)?.[1] ?? 0);
+  const selectVisible = async () => {
+    const before = await selectedCount();
+    const selected = await driver.executeScript(`
+      const box = document.querySelector(".diff-row input[type='checkbox']");
+      if (!box) return false;
+      if (!box.checked) box.click();
+      return true;
+    `);
+    assert.ok(selected, "当前页没有可见差异行");
+    await driver.wait(async () => (await selectedCount()) > before, 10000);
+  };
+  await selectVisible();
+  const pageMark = async () => textOf(".diff-row");
+  const goNext = async () => {
+    await driver.wait(async () => await buttonEnabled("下一页"), 10000);
+    const mark = await pageMark();
+    await clickText("下一页");
+    await driver.wait(async () => (await pageMark()) !== mark, 10000);
+  };
+  await goNext();
+  await selectVisible();
+  await goNext();
+  await selectVisible();
+  try {
+    assert.match(await textOf(".diff-workbench"), /已选 3 项/);
+  } catch (err) {
+    throw new Error(`${err instanceof Error ? err.message : err}\n${await textOf(".diff-workbench")}\n${await textOf("main")}`);
+  }
+  await driver.executeScript(`
+    const input = [...document.querySelectorAll(".diff-workbench label")].find(item => item.textContent.includes("键")).querySelector("input");
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+    setter.call(input, "00123");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  `);
+  await clickText("筛选差异");
+  await driver.wait(async () => /隐藏 [1-9]/.test(await textOf(".diff-workbench")), 10000);
+  await driver.executeScript(`
+    const input = [...document.querySelectorAll(".diff-workbench label")].find(item => item.textContent.includes("键")).querySelector("input");
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+    setter.call(input, "");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  `);
+  await clickText("筛选差异");
+  await driver.wait(async () => (await textOf(".diff-workbench")).includes("匹配 5"), 10000);
+  const pick = async (label) => driver.executeScript(`
+    const row = [...document.querySelectorAll(".diff-row")].find(item => item.textContent.includes(arguments[0]));
+    if (!row) return false;
+    const box = row.querySelector("input[type='checkbox']");
+    if (box && !box.checked) box.click();
+    return true;
+  `, label);
+  for (let i = 0; i < 4 && await buttonEnabled("上一页"); i++) await clickText("上一页");
+  let foundMissing = await pick("00123");
+  let foundAmount = await pick("amount");
+  for (let i = 0; i < 3 && !(foundMissing && foundAmount); i++) {
+    if (!(await buttonEnabled("下一页"))) break;
+    await clickText("下一页");
+    await delay(200);
+    foundMissing = foundMissing || await pick("00123");
+    foundAmount = foundAmount || await pick("amount");
+  }
+  assert.ok(foundMissing && foundAmount, "未选中 S1 双条件");
+  await driver.wait(async () => await buttonEnabled("预览目标"), 10000);
+  await clickText("预览目标");
+  await driver.wait(async () => (await textOf(".diff-preview")).includes("00123 缺失") || (await textOf('[role="alert"]')).length > 0, 10000);
+  if (await textOf('[role="alert"]')) throw new Error(await textOf('[role="alert"]'));
+  const preview = await textOf(".diff-preview");
+  assert.match(preview, /00123 缺失/);
+  assert.match(preview, /123 的 amount/);
+  await clickText("查看证据");
+  await driver.wait(async () => (await textOf(".diff-evidence")).length > 0, 10000);
+  await driver.executeScript("document.querySelector('.diff-workbench').scrollIntoView({block:'center'})");
+  const diffPng = Buffer.from(await driver.takeScreenshot(), "base64");
+  writeFileSync(resolve(out, "window.png"), diffPng);
+  writeFileSync(resolve(out, "D6-08.png"), diffPng);
+  console.log("WebView2", diffPng.readUInt32BE(16), diffPng.readUInt32BE(20));
+  await clickText("试用快照差异");
+  await driver.wait(async () => (await driver.findElement(By.css('[role="status"]')).getText()).includes("快照差异试用"), 15000);
+  await driver.wait(async () => (await textOf(".diff-workbench")).includes("无记录"), 15000);
+  let snapText = await textOf(".diff-workbench");
+  for (let i = 0; i < 4 && !/空值|空串|零/.test(snapText); i++) {
+    if (!(await buttonEnabled("下一页"))) break;
+    const mark = await textOf(".diff-row");
+    await clickText("下一页");
+    await driver.wait(async () => (await textOf(".diff-row")) !== mark, 10000);
+    snapText += await textOf(".diff-workbench");
+  }
+  assert.match(snapText, /空值|空串|零/);
+  assert.match(snapText, /无记录/);
+  await driver.executeScript(`
+    const box = document.querySelector(".diff-row input[type='checkbox']");
+    if (box && !box.checked) box.click();
+  `);
+  await driver.wait(async () => /已选 [1-9]/.test(await textOf(".diff-workbench")), 10000);
+  await clickText("启动重放");
+  await driver.wait(async () => (await textOf('[role="alert"]')).includes("快照模式不能启动重放"), 10000);
+  await clickText("试用歧义差异");
+  await driver.wait(async () => (await driver.findElement(By.css('[role="status"]')).getText()).includes("歧义差异试用"), 15000);
+  await driver.wait(async () => (await textOf(".diff-workbench")).includes("歧义"), 15000);
+  await driver.executeScript(`
+    const rows = [...document.querySelectorAll(".diff-row")];
+    const row = rows.find(item => item.textContent.includes("歧义")) ?? rows[0];
+    const box = row?.querySelector("input[type='checkbox']");
+    if (box && !box.checked) box.click();
+  `);
+  await driver.wait(async () => /已选 [1-9]/.test(await textOf(".diff-workbench")), 10000);
+  await clickText("启动重放");
+  await driver.wait(async () => (await textOf('[role="alert"]')).includes("歧义"), 10000);
+  } catch (err) {
+    const body = await driver.findElement(By.css("main")).getText().catch(() => "");
+    throw new Error(`${err instanceof Error ? err.message : err}\n${body}`);
+  }
   await driver.quit();
   driver = undefined;
   for (let i = 0; i < 20 && instances().length; i++) await delay(250);

@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 [feat/d6-08-diff-workbench](docs/tasks/records/D6-08.md) 做差异工作台页与窗口验证。分页查询、跨页选择、隐藏计数、S1 双条件预览和重放拦截已接入。
+**下一步**　[D6-08](docs/tasks/records/D6-08.md) 本地验收已通过，待开 PR 并完成远端检查后合入 main，再开始 [D6-09](docs/tasks/D6.md#d6-09)。
 
 ## 换模型先核对
 

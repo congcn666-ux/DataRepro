@@ -65,7 +65,7 @@ it("启动时显示空项目状态，关闭后释放内容", () => {
   expect(host.querySelector("h1")?.textContent).toBe("DataRepro");
   expect(host.querySelector('[role="status"]')?.textContent).toBe("尚未打开项目");
   expect([...host.querySelectorAll("button")].map(button => button.textContent)).toEqual([
-    "试用示例", "双快照", "双导入", "打开项目", "只读打开", "试用运行",
+    "试用示例", "双快照", "双导入", "打开项目", "只读打开", "试用运行", "试用差异", "试用快照差异", "试用歧义差异",
   ]);
   act(() => root.unmount());
   expect(host.childElementCount).toBe(0);
@@ -325,5 +325,169 @@ it("运行中心显示指纹，单侧失败不展示假差异", async () => {
     offline?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
   });
   expect(host.querySelector('[role="note"]')?.textContent).toContain("双快照");
+  act(() => root.unmount());
+});
+
+it("差异工作台跨页保留选择，筛选后显示隐藏计数", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const pages: Record<string, { items: { diff_id: string; kind_label: string; key: string; field?: string; left_label: string; right_label: string }[]; next_cursor?: string; has_more: boolean; total_matched: number }> = {
+    start: {
+      items: [
+        { diff_id: "d1", kind_label: "缺失", key: "00123", left_label: "Item-00123", right_label: "无记录" },
+        { diff_id: "d2", kind_label: "修改", key: "123", field: "product_name", left_label: "Item-123-Plain", right_label: "Item-00123-LeadingZero" },
+      ],
+      next_cursor: "c1",
+      has_more: true,
+      total_matched: 5,
+    },
+    c1: {
+      items: [
+        { diff_id: "d3", kind_label: "修改", key: "123", field: "qty", left_label: "10", right_label: "25" },
+        { diff_id: "d4", kind_label: "修改", key: "123", field: "unit_price", left_label: "12.50", right_label: "19.80" },
+      ],
+      next_cursor: "c2",
+      has_more: true,
+      total_matched: 5,
+    },
+    c2: {
+      items: [
+        { diff_id: "d5", kind_label: "修改", key: "123", field: "amount", left_label: "125.00", right_label: "495.00" },
+      ],
+      has_more: false,
+      total_matched: 5,
+    },
+  };
+  const selected = new Set<string>();
+  vi.mocked(dispatch).mockImplementation(async (operation, params) => {
+    if (operation === "start_diff_trial")
+      return { project_id: "prj_diff", name: "差异试用", mode: "dual_import" };
+    if (operation === "query_history") return [];
+    if (operation === "load_rule_editor") return ruleEditor();
+    if (operation === "load_run_center") {
+      return {
+        mode: "dual_import",
+        left: { alias: "sample-a", revision: 1, fingerprint: "sha256:aaa", supports_reset: true, reusable: true },
+        right: { alias: "sample-b", revision: 1, fingerprint: "sha256:bbb", supports_reset: true, reusable: true },
+        seed_digest: "sha256:seed",
+        duration_ms: 12,
+        recycle: "子进程已回收",
+        hide_fake_diffs: false,
+        run: { status: "completed", show_diffs: true, total_diff_items: 5 },
+      };
+    }
+    if (operation === "load_diff_workbench") {
+      const query = params as { cursor?: string; key_query?: string };
+      const page = query.key_query === "00123" ? {
+        items: [pages.start.items[0]],
+        has_more: false,
+        total_matched: 1,
+      } : pages[query.cursor ?? "start"];
+      const hidden = [...selected].filter(id => !page.items.some(item => item.diff_id === id)).length;
+      return {
+        run_id: "run_s1",
+        mode: "dual_import",
+        page_size: 2,
+        selected_ids: [...selected],
+        selected_count: selected.size,
+        hidden_count: query.key_query === "00123" ? selected.size - (selected.has("d1") ? 1 : 0) : hidden,
+        replay_allowed: true,
+        snapshot_blocks_replay: false,
+        ...page,
+        items: page.items.map(item => ({ ...item, kind: "modified", selected: selected.has(item.diff_id) })),
+      };
+    }
+    if (operation === "select_diff") {
+      const body = params as { diff_id: string; selected: boolean };
+      if (body.selected) selected.add(body.diff_id);
+      else selected.delete(body.diff_id);
+      return { selected_ids: [...selected], selected_count: selected.size };
+    }
+    if (operation === "preview_diff_target")
+      return { preview: "00123 缺失 且 123 的 amount 由 125.00 改为 495.00" };
+    if (operation === "start_replay")
+      return { reason: "目标已冻结，约简进度在后续任务展示" };
+    throw new Error(operation);
+  });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  act(() => root.render(<App />));
+  const trial = [...host.querySelectorAll("button")].find(button => button.textContent === "试用差异");
+  await act(async () => {
+    trial?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  const open = [...host.querySelectorAll("button")].find(button => button.textContent === "打开差异工作台");
+  await act(async () => {
+    open?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  expect(host.querySelector(".diff-workbench")?.textContent).toContain("00123");
+  const check = (id: string) => {
+    const box = host.querySelector(`input[type="checkbox"]`) as HTMLInputElement | null;
+    const row = [...host.querySelectorAll(".diff-row")].find(item => item.textContent?.includes(id === "d1" ? "00123" : id === "d5" ? "amount" : "qty"));
+    const input = (row?.querySelector("input") ?? box) as HTMLInputElement;
+    input.click();
+  };
+  await act(async () => { check("d1"); });
+  const next = [...host.querySelectorAll("button")].find(button => button.textContent === "下一页");
+  await act(async () => { next?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  await act(async () => { check("d3"); });
+  await act(async () => { next?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  await act(async () => { check("d5"); });
+  expect(host.querySelector(".diff-workbench")?.textContent).toContain("已选 3 项");
+  const key = host.querySelector(".diff-workbench input:not([type])") as HTMLInputElement;
+  await act(async () => {
+    key.value = "00123";
+    key.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const filter = [...host.querySelectorAll("button")].find(button => button.textContent === "筛选差异");
+  await act(async () => {
+    filter?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  expect(host.querySelector(".diff-workbench")?.textContent).toContain("隐藏 2 项");
+  const preview = [...host.querySelectorAll("button")].find(button => button.textContent === "预览目标");
+  await act(async () => {
+    preview?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  expect(host.querySelector(".diff-preview")?.textContent).toContain("00123 缺失 且 123 的 amount");
+  act(() => root.unmount());
+});
+
+it("快照模式启动重放会被拒绝", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  vi.mocked(dispatch).mockImplementation(async (operation) => {
+    if (operation === "start_snapshot_diff_trial")
+      return { project_id: "prj_snap", name: "快照差异试用", mode: "snapshot_only" };
+    if (operation === "query_history") return [];
+    if (operation === "load_rule_editor") return ruleEditor();
+    if (operation === "load_diff_workbench") {
+      return {
+        run_id: "run_snap",
+        mode: "snapshot_only",
+        page_size: 2,
+        total_matched: 1,
+        has_more: false,
+        items: [{ diff_id: "s1", kind: "missing", kind_label: "缺失", key: "gone", left_label: "x", right_label: "无记录", selected: false }],
+        selected_ids: [],
+        selected_count: 0,
+        hidden_count: 0,
+        replay_allowed: false,
+        snapshot_blocks_replay: true,
+      };
+    }
+    if (operation === "start_replay") throw new Error("快照模式不能启动重放");
+    throw new Error(operation);
+  });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  act(() => root.render(<App />));
+  const trial = [...host.querySelectorAll("button")].find(button => button.textContent === "试用快照差异");
+  await act(async () => {
+    trial?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  expect(host.querySelector(".diff-workbench")?.textContent).toContain("无记录");
+  const replay = [...host.querySelectorAll("button")].find(button => button.textContent === "启动重放");
+  await act(async () => {
+    replay?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain("快照模式不能启动重放");
   act(() => root.unmount());
 });
