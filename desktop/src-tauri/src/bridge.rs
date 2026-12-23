@@ -63,11 +63,13 @@ struct OpenProject {
 pub struct Bridge {
     pub db: Journal,
     listeners: HashMap<String, (String, Channel<Value>)>,
-    selection: Selection,
+    pub(crate) selection: Selection,
     jobs: HashMap<String, Arc<AtomicBool>>,
     dirs: Dirs,
-    session: Session,
-    trial_root: std::path::PathBuf,
+    pub(crate) session: Session,
+    pub(crate) trial_root: std::path::PathBuf,
+    pub(crate) adapters: crate::run_center::AdapterFiles,
+    pub(crate) jobs_active: bool,
 }
 
 impl Bridge {
@@ -87,6 +89,8 @@ impl Bridge {
             dirs: Dirs::default(),
             session: Session::default(),
             trial_root,
+            adapters: crate::run_center::AdapterFiles::default(),
+            jobs_active: false,
         }
     }
     pub fn register_dir(&mut self, path: std::path::PathBuf) -> Result<String, String> {
@@ -404,6 +408,25 @@ impl Bridge {
                 response.request_id.clone_from(&req.request_id);
                 Ok(response)
             }
+            "register_adapter"
+            | "bind_run_adapter"
+            | "bind_run_input"
+            | "bind_run_seed"
+            | "start_run_trial"
+            | "load_run_center"
+            | "check_run_adapters"
+            | "start_self_check"
+            | "query_compare_status"
+            | "cancel_compare"
+            | "switch_offline"
+            | "prepare_close"
+            | "confirm_close" => {
+                let data = crate::run_center::handle(self, req.operation.as_str(), &req.params)?;
+                let mut response =
+                    CommandEnvelope::ok(req.operation.clone(), "已处理运行中心请求", &data);
+                response.request_id.clone_from(&req.request_id);
+                Ok(response)
+            }
             _ => Err("未登记的桌面操作".into()),
         }
     }
@@ -509,6 +532,53 @@ impl Bridge {
         response.request_id.clone_from(&req.request_id);
         Ok(response)
     }
+
+    pub fn start_dual_run(
+        shared: &Arc<Mutex<Self>>,
+        req: &EnvelopeRequest,
+        channel: Channel<Value>,
+    ) -> Result<CommandEnvelope, String> {
+        if req.protocol.0.major != 1
+            || req.request_id.trim().is_empty()
+            || req.request_id.len() > 128
+        {
+            return Err("无效版本或请求标识".into());
+        }
+        if req.params.as_object().is_none_or(|p| {
+            p.keys()
+                .any(|key| matches!(key.as_str(), "path" | "executable" | "seed" | "input"))
+        }) {
+            return Err("双导入运行不接受路径参数".into());
+        }
+        let (run, compare_req) = {
+            let mut bridge = shared.lock().map_err(|_| "进度存储不可用")?;
+            let compare_req = crate::run_center::prepare_dual_run(&mut bridge)?;
+            crate::run_center::mark_run_started(&mut bridge);
+            let run = format!("run_{}", uuid::Uuid::new_v4().simple());
+            bridge
+                .listeners
+                .insert(run.clone(), (req.request_id.clone(), channel));
+            bridge.emit(&run, RunEventKind::Started, "start", None)?;
+            (run, compare_req)
+        };
+        let worker = Arc::clone(shared);
+        let run_id = run.clone();
+        std::thread::spawn(move || {
+            let outcome = crate::run_center::run_dual(compare_req);
+            if let Ok(mut bridge) = worker.lock() {
+                let exit = match &outcome {
+                    Ok(done) => done.manifest.exit_code,
+                    Err(fail) => fail.exit_code.as_i32(),
+                };
+                crate::run_center::finish_dual_run(&mut bridge, outcome);
+                let _ = bridge.emit(&run_id, RunEventKind::Terminal, "terminal", Some(exit));
+            }
+        });
+        let mut response =
+            CommandEnvelope::ok("start_dual_run", "已开始双导入", &json!({"run_id": run}));
+        response.request_id.clone_from(&req.request_id);
+        Ok(response)
+    }
 }
 
 fn pick_project_dir(
@@ -537,6 +607,39 @@ fn pick_project_dir(
         "pick_project_dir",
         "已登记所选目录",
         &json!({"dir_id": dir_id, "dir_name": dir_name}),
+    );
+    response.request_id.clone_from(&req.request_id);
+    Ok(response)
+}
+
+fn pick_adapter(
+    shared: &Arc<Mutex<Bridge>>,
+    req: &EnvelopeRequest,
+    seed: bool,
+) -> Result<CommandEnvelope, String> {
+    if req.protocol.0.major != 1 || req.request_id.trim().is_empty() || req.request_id.len() > 128 {
+        return Err("无效版本或请求标识".into());
+    }
+    if req.params.as_object().is_none_or(|p| !p.is_empty()) {
+        return Err("选择程序不接受路径参数".into());
+    }
+    let path = if seed {
+        rfd::FileDialog::new()
+            .pick_file()
+            .ok_or_else(|| "未选择种子".to_string())?
+    } else {
+        crate::run_center::pick_adapter_file()?
+    };
+    let (artifact_id, file_name) = shared
+        .lock()
+        .map_err(|_| "进度存储不可用")?
+        .adapters
+        .register(path)?;
+    let operation = if seed { "pick_seed" } else { "pick_adapter" };
+    let mut response = CommandEnvelope::ok(
+        operation,
+        "已登记所选文件",
+        &json!({"artifact_id": artifact_id, "file_name": file_name}),
     );
     response.request_id.clone_from(&req.request_id);
     Ok(response)
@@ -580,8 +683,14 @@ pub fn dispatch(
     let shared = Arc::clone(state.inner());
     let result = if req.operation == "inspect" {
         Bridge::start_inspect(&shared, &req, channel)
+    } else if req.operation == "start_dual_run" {
+        Bridge::start_dual_run(&shared, &req, channel)
     } else if req.operation == "pick_input" {
         pick_input(&shared, &req)
+    } else if req.operation == "pick_adapter" {
+        pick_adapter(&shared, &req, false)
+    } else if req.operation == "pick_seed" {
+        pick_adapter(&shared, &req, true)
     } else if req.operation == "pick_project_dir" {
         pick_project_dir(&shared, &req)
     } else {
