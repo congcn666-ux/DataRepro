@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D6-07](docs/tasks/records/D6-07.md) 远端检查已通过，待合入 PR #41 后从 main 开始 [D6-08](docs/tasks/D6.md#d6-08)。
+**下一步**　在 [feat/d6-08-diff-workbench](docs/tasks/records/D6-08.md) 实现分页差异工作台与组合选择。先接入分页查询、筛选、跨页选择和目标预览，再做差异工作台页与窗口验证。
 
 ## 换模型先核对
 
