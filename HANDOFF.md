@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 [feat/d6-08-diff-workbench](docs/tasks/records/D6-08.md) 实现分页差异工作台与组合选择。先接入分页查询、筛选、跨页选择和目标预览，再做差异工作台页与窗口验证。
+**下一步**　在 [feat/d6-08-diff-workbench](docs/tasks/records/D6-08.md) 做差异工作台页与窗口验证。分页查询、跨页选择、隐藏计数、S1 双条件预览和重放拦截已接入。
 
 ## 换模型先核对
 

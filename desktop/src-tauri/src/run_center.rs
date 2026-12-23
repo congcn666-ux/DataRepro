@@ -673,6 +673,9 @@ pub fn mark_run_started(bridge: &mut Bridge) {
     bridge.session.run.recycle = "运行中".into();
 }
 
+#[cfg(test)]
+pub(crate) static ADAPTER_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 pub fn run_dual(
     req: DualImportCompareRequest,
 ) -> Result<
@@ -693,9 +696,7 @@ mod tests {
     use super::*;
     use crate::progress::Journal;
     use datarepro_core::contract::EnvelopeRequest;
-    use std::sync::{Mutex, MutexGuard};
-
-    static REG_LOCK: Mutex<()> = Mutex::new(());
+    use std::sync::MutexGuard;
 
     struct Isolated {
         _guard: MutexGuard<'static, ()>,
@@ -705,7 +706,7 @@ mod tests {
 
     impl Isolated {
         fn new() -> Self {
-            let guard = REG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let guard = ADAPTER_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
             let dir = std::env::temp_dir().join(format!("datarepro-reg-{}", uuid::Uuid::new_v4()));
             fs::create_dir_all(&dir).unwrap();
             let old = std::env::var_os("LOCALAPPDATA");
