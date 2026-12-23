@@ -17,7 +17,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const S0_LEFT: &str = include_str!("../../../tests/fixtures/synthetic/s0/s0_left.csv");
+pub(crate) const S0_LEFT: &str = include_str!("../../../tests/fixtures/synthetic/s0/s0_left.csv");
 const S0_RIGHT: &str = include_str!("../../../tests/fixtures/synthetic/s0/s0_right_reordered.csv");
 pub const S0_CONTRACT: &str = r#"{
   "protocol": 1,
@@ -61,10 +61,25 @@ impl Dirs {
 }
 
 #[derive(Default)]
+pub struct RunBinding {
+    pub left: Option<datarepro_infra::adapter_registry::AdapterRef>,
+    pub right: Option<datarepro_infra::adapter_registry::AdapterRef>,
+    pub input: Option<PathBuf>,
+    pub seed: Option<PathBuf>,
+    pub last_run: Option<String>,
+    pub started: Option<std::time::Instant>,
+    pub duration_ms: Option<u64>,
+    pub last_result: Option<Value>,
+    pub close_pending: bool,
+    pub recycle: String,
+}
+
+#[derive(Default)]
 pub struct Session {
     store: Option<ProjectStore>,
     readonly: bool,
     trial: bool,
+    pub run: RunBinding,
 }
 
 impl Session {
@@ -83,6 +98,7 @@ impl Session {
         self.store = Some(store);
         self.readonly = false;
         self.trial = true;
+        self.run = RunBinding::default();
         Ok(meta)
     }
 
@@ -97,6 +113,7 @@ impl Session {
         self.store = Some(store);
         self.readonly = false;
         self.trial = false;
+        self.run = RunBinding::default();
         Ok(meta)
     }
 
@@ -105,6 +122,7 @@ impl Session {
         self.store = Some(store);
         self.readonly = readonly;
         self.trial = false;
+        self.run = RunBinding::default();
         Ok(meta)
     }
 
@@ -330,6 +348,10 @@ impl Session {
             .map_err(|e| e.to_string())
     }
 
+    pub(crate) fn latest_revision(&self) -> Result<Option<ProfileRevision>, String> {
+        Ok(self.list_rules()?.1.last().cloned())
+    }
+
     fn list_rules(&self) -> Result<(Vec<ProfileDraft>, Vec<ProfileRevision>), String> {
         let store = self.opened()?;
         let db =
@@ -389,22 +411,34 @@ impl Session {
         Ok((drafts, revisions))
     }
 
-    fn opened(&self) -> Result<&ProjectStore, String> {
+    pub(crate) fn opened(&self) -> Result<&ProjectStore, String> {
         self.store.as_ref().ok_or_else(|| "尚未打开项目".into())
     }
 
-    fn writable(&self) -> Result<&ProjectStore, String> {
+    pub(crate) fn writable(&self) -> Result<&ProjectStore, String> {
         if self.readonly {
             return Err("只读模式禁止写入".into());
         }
         self.opened()
     }
 
-    fn writable_mut(&mut self) -> Result<&mut ProjectStore, String> {
+    pub(crate) fn writable_mut(&mut self) -> Result<&mut ProjectStore, String> {
         if self.readonly {
             return Err("只读模式禁止写入".into());
         }
         self.store.as_mut().ok_or_else(|| "尚未打开项目".into())
+    }
+
+    pub(crate) fn is_readonly(&self) -> bool {
+        self.readonly
+    }
+
+    pub(crate) fn is_trial(&self) -> bool {
+        self.trial
+    }
+
+    pub(crate) fn mark_trial(&mut self) {
+        self.trial = true;
     }
 
     #[cfg(test)]

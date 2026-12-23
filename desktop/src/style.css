@@ -76,3 +76,11 @@ button:disabled { opacity: 0.6; }
 .rules input { margin-left: 0.4rem; font: inherit; width: min(28rem, 70%); }
 .rule-revisions, .rule-conflicts { padding-left: 1.2rem; }
 .rule-impact { margin-top: 0.75rem; }
+.run-center {
+  width: min(42rem, 100%);
+  margin-top: 1.75rem;
+  text-align: left;
+}
+.run-center h2 { font-size: 1.1rem; margin: 0 0 0.75rem; }
+.run-center p { margin: 0.35rem 0; }
+.close-prompt { margin: 0.75rem 0; }

@@ -4,6 +4,7 @@ mod bridge;
 mod inspect;
 mod progress;
 mod project;
+mod run_center;
 use tauri::Manager;
 
 #[cfg(all(feature = "smoke", debug_assertions))]
@@ -95,6 +96,27 @@ fn main() {
             }
         });
     builder
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                let state = window.state::<std::sync::Arc<std::sync::Mutex<bridge::Bridge>>>();
+                let allow = state
+                    .lock()
+                    .ok()
+                    .and_then(|mut bridge| {
+                        crate::run_center::handle(
+                            &mut bridge,
+                            "prepare_close",
+                            &serde_json::json!({}),
+                        )
+                        .ok()
+                    })
+                    .and_then(|value| value.get("allow").and_then(|flag| flag.as_bool()))
+                    .unwrap_or(true);
+                if !allow {
+                    api.prevent_close();
+                }
+            }
+        })
         .run(tauri::generate_context!())
         .expect("无法启动 DataRepro 桌面应用");
 }

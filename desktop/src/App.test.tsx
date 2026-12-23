@@ -65,7 +65,7 @@ it("启动时显示空项目状态，关闭后释放内容", () => {
   expect(host.querySelector("h1")?.textContent).toBe("DataRepro");
   expect(host.querySelector('[role="status"]')?.textContent).toBe("尚未打开项目");
   expect([...host.querySelectorAll("button")].map(button => button.textContent)).toEqual([
-    "试用示例", "双快照", "双导入", "打开项目", "只读打开",
+    "试用示例", "双快照", "双导入", "打开项目", "只读打开", "试用运行",
   ]);
   act(() => root.unmount());
   expect(host.childElementCount).toBe(0);
@@ -271,5 +271,59 @@ it("冲突规则不能运行，纠正后可保存新修订并回看旧版", asyn
   });
   expect(host.textContent).toContain("正在回看修订 1");
   confirm.mockRestore();
+  act(() => root.unmount());
+});
+
+it("运行中心显示指纹，单侧失败不展示假差异", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  let failed = false;
+  vi.mocked(dispatch).mockImplementation(async (operation) => {
+    if (operation === "start_run_trial")
+      return { project_id: "prj_run", name: "运行试用", mode: "dual_import" };
+    if (operation === "query_history") return [];
+    if (operation === "load_rule_editor") return ruleEditor();
+    if (operation === "load_run_center") {
+      return {
+        mode: "dual_import",
+        left: { alias: "sample-a", revision: 1, fingerprint: "sha256:aaa", supports_reset: true, reusable: true },
+        right: { alias: "sample-b", revision: 1, fingerprint: "sha256:bbb", supports_reset: true, reusable: true },
+        seed_digest: "sha256:seed",
+        duration_ms: failed ? 12 : 0,
+        recycle: failed ? "子进程已回收" : "没有活动任务",
+        hide_fake_diffs: failed,
+        run: failed
+          ? { status: "failed", show_diffs: false, total_diff_items: 0, summary: "导入失败，已停止比较且未生成假缺失" }
+          : null,
+      };
+    }
+    if (operation === "start_dual_run") {
+      failed = true;
+      return { run_id: "run_dual" };
+    }
+    if (operation === "switch_offline")
+      return { hint: "请改走双快照入口，导入两份结果表后比对" };
+    throw new Error(operation);
+  });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  act(() => root.render(<App />));
+  const trial = [...host.querySelectorAll("button")].find(button => button.textContent === "试用运行");
+  await act(async () => {
+    trial?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  expect(host.querySelector(".run-center")?.textContent).toContain("指纹 sha256:aaa");
+  expect(host.querySelector(".run-center")?.textContent).toContain("可重置");
+  expect(host.querySelector(".run-center")?.textContent).toContain("种子 sha256:seed");
+  const start = [...host.querySelectorAll("button")].find(button => button.textContent === "开始运行");
+  await act(async () => {
+    start?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  expect(host.textContent).toContain("单侧失败，未展示假差异");
+  expect(host.textContent).not.toContain("差异 ");
+  const offline = [...host.querySelectorAll("button")].find(button => button.textContent === "改走离线");
+  await act(async () => {
+    offline?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  expect(host.querySelector('[role="note"]')?.textContent).toContain("双快照");
   act(() => root.unmount());
 });

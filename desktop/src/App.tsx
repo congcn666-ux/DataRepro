@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { dispatch, RunFeed } from "./progress";
 
 type ProjectMeta = {
@@ -112,6 +112,40 @@ type RuleImpact = {
 
 type Blocker = { kind: string; location: string; detail: string };
 
+type RunSide = {
+  alias: string;
+  revision: number;
+  fingerprint: string;
+  supports_reset?: boolean;
+  reusable: boolean;
+  block_reason?: string;
+};
+
+type RunCenter = {
+  mode: string;
+  left?: RunSide | null;
+  right?: RunSide | null;
+  seed_digest?: string | null;
+  duration_ms?: number | null;
+  recycle?: string;
+  close_pending?: boolean;
+  active?: boolean;
+  hide_fake_diffs?: boolean;
+  run?: {
+    status?: string;
+    summary?: string;
+    show_diffs?: boolean;
+    total_diff_items?: number;
+    failed_sides?: string[];
+  } | null;
+};
+
+const sideText = (label: string, side?: RunSide | null) => {
+  if (!side) return `${label} 未选择`;
+  if (!side.reusable) return `${label} ${side.alias} · ${side.block_reason ?? "阻止复用"}`;
+  return `${label} ${side.alias} 修订 ${side.revision} · 指纹 ${side.fingerprint} · 重置 ${side.supports_reset ? "可重置" : "不可重置"}`;
+};
+
 const formatMap = (map: Record<string, string> = {}) =>
   Object.entries(map).map(([src, canon]) => `${src}=${canon}`).join(", ");
 
@@ -185,6 +219,10 @@ export function App() {
   const [compile, setCompile] = useState<RuleCompile | null>(null);
   const [impact, setImpact] = useState<RuleImpact | null>(null);
   const [ruleNotice, setRuleNotice] = useState("");
+  const [runOpen, setRunOpen] = useState(false);
+  const [center, setCenter] = useState<RunCenter | null>(null);
+  const [runNotice, setRunNotice] = useState("");
+  const [selfCheck, setSelfCheck] = useState("");
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -231,7 +269,26 @@ export function App() {
     setVersion("");
     setIncludeArchived(false);
     await loadRules();
+    setRunOpen(false);
+    setCenter(null);
+    setRunNotice("");
+    setSelfCheck("");
   }
+
+  async function loadRunCenter() {
+    const next = await dispatch<RunCenter>("load_run_center", {});
+    setCenter(next);
+    setRunOpen(true);
+    return next;
+  }
+
+  useEffect(() => {
+    if (!opened || !runOpen) return;
+    const timer = window.setInterval(() => {
+      void dispatch<RunCenter>("load_run_center", {}).then(setCenter).catch(() => undefined);
+    }, 400);
+    return () => window.clearInterval(timer);
+  }, [opened, runOpen]);
 
   function applyContract(next: RuleContract) {
     setContract(next);
@@ -384,6 +441,10 @@ export function App() {
           await dispatch<ProjectMeta>("open_project", { dir_id: dir.dir_id, readonly: true });
           await openAndLoad(await dispatch<ProjectStatus>("project_status", {}));
         })}>只读打开</button>
+        <button disabled={busy} onClick={() => run(async () => {
+          await openAndLoad(await dispatch<ProjectMeta>("start_run_trial", {}), "运行试用");
+          await loadRunCenter();
+        })}>试用运行</button>
       </div>
       {opened ? (
         <section className="history" aria-label="运行历史">
@@ -659,6 +720,82 @@ export function App() {
         </section>
       ) : opened ? (
         <button disabled={busy} onClick={() => run(loadRules)}>打开规则</button>
+      ) : null}
+      {opened && !runOpen ? (
+        <button disabled={busy} onClick={() => run(async () => { await loadRunCenter(); })}>打开运行中心</button>
+      ) : null}
+      {opened && runOpen && center ? (
+        <section className="run-center" aria-label="运行中心">
+          <h2>运行中心</h2>
+          <p>{sideText("左侧", center.left)}</p>
+          <p>{sideText("右侧", center.right)}</p>
+          <p>种子 {center.seed_digest ?? "未选择"}</p>
+          <p>状态 {center.run?.status ?? (center.active ? "running" : "尚未运行")}</p>
+          <p>耗时 {center.duration_ms ?? 0} ms</p>
+          <p>回收 {center.recycle || "没有活动任务"}</p>
+          {center.hide_fake_diffs ? <p>单侧失败，未展示假差异</p> : null}
+          {center.run?.show_diffs ? <p>差异 {center.run.total_diff_items ?? 0} 项</p> : null}
+          {selfCheck ? <p>{selfCheck}</p> : null}
+          {center.close_pending ? (
+            <div className="close-prompt">
+              <p>活动任务尚未结束，可等待完成或取消</p>
+              <button disabled={busy} onClick={() => run(async () => {
+                const result = await dispatch<{ recycle: string }>("confirm_close", { action: "wait" });
+                setRunNotice(result.recycle);
+                await loadRunCenter();
+              })}>等待完成</button>
+              <button disabled={busy} onClick={() => run(async () => {
+                const result = await dispatch<{ recycle: string }>("confirm_close", { action: "cancel" });
+                setRunNotice(result.recycle);
+                await loadRunCenter();
+              })}>取消任务</button>
+            </div>
+          ) : null}
+          <div className="actions">
+            <button disabled={busy} onClick={() => run(async () => {
+              await dispatch("check_run_adapters", {});
+              setRunNotice("两侧指纹可复用");
+              await loadRunCenter();
+            })}>核对指纹</button>
+            <button disabled={busy || readonly} onClick={() => run(async () => {
+              const report = await dispatch<{ stable: boolean; reset_declared: boolean }>("start_self_check", { side: "left" });
+              setSelfCheck(`左侧自检 ${report.stable ? "稳定" : "不稳定"} · ${report.reset_declared ? "已声明重置" : "未声明重置"}`);
+            })}>自检左侧</button>
+            <button disabled={busy || readonly} onClick={() => run(async () => {
+              const report = await dispatch<{ stable: boolean; reset_declared: boolean }>("start_self_check", { side: "right" });
+              setSelfCheck(`右侧自检 ${report.stable ? "稳定" : "不稳定"} · ${report.reset_declared ? "已声明重置" : "未声明重置"}`);
+            })}>自检右侧</button>
+            <button disabled={busy || readonly} onClick={() => run(async () => {
+              const started = await dispatch<{ run_id: string }>("start_dual_run", {});
+              const feed = new RunFeed(started.run_id, () => undefined, error => {
+                throw error instanceof Error ? error : new Error("运行进度中断");
+              });
+              await feed.subscribe();
+              for (let i = 0; i < 400 && feed.exitCode === undefined; i++) {
+                await new Promise(resolve => setTimeout(resolve, 50));
+                await feed.refresh();
+              }
+              feed.close();
+              const next = await loadRunCenter();
+              setRunNotice(next.hide_fake_diffs ? "单侧失败，未展示假差异" : "运行结束");
+            })}>开始运行</button>
+            <button disabled={busy} onClick={() => run(async () => {
+              const result = await dispatch<{ recycle: string }>("cancel_compare", {});
+              setRunNotice(result.recycle);
+              await loadRunCenter();
+            })}>取消运行</button>
+            <button disabled={busy} onClick={() => run(async () => {
+              const result = await dispatch<{ hint: string }>("switch_offline", {});
+              setRunNotice(result.hint);
+            })}>改走离线</button>
+            <button disabled={busy} onClick={() => run(async () => {
+              const result = await dispatch<{ allow: boolean; prompt?: string; recycle?: string }>("prepare_close", {});
+              setRunNotice(result.allow ? (result.recycle ?? "可以关闭窗口") : (result.prompt ?? "活动任务尚未结束"));
+              await loadRunCenter();
+            })}>尝试关闭</button>
+          </div>
+          {runNotice ? <p role="note">{runNotice}</p> : null}
+        </section>
       ) : null}
     </main>
   );
