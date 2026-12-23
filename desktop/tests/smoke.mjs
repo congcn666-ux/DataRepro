@@ -114,6 +114,39 @@ try {
   const rulePng = Buffer.from(await driver.takeScreenshot(), "base64");
   writeFileSync(resolve(out, "window.png"), rulePng);
   console.log("WebView2", rulePng.readUInt32BE(16), rulePng.readUInt32BE(20));
+  await driver.findElement(By.xpath("//button[text()='试用运行']")).click();
+  await driver.wait(until.elementLocated(By.css(".run-center")), 15000);
+  await driver.wait(async () => (await driver.findElement(By.css(".run-center")).getText()).includes("指纹 sha256:"), 15000);
+  const runText = await driver.findElement(By.css(".run-center")).getText();
+  assert.match(runText, /可重置/);
+  assert.match(runText, /种子 sha256:/);
+  await driver.findElement(By.xpath("//button[text()='核对指纹']")).click();
+  await driver.wait(async () => {
+    const alerts = await driver.findElements(By.css('[role="alert"]'));
+    if (alerts.length) throw new Error(await alerts[0].getText());
+    const notes = await driver.findElements(By.css(".run-center [role='note']"));
+    const start = await driver.findElement(By.xpath("//button[text()='开始运行']"));
+    return notes.length > 0 && (await notes[0].getText()).includes("两侧指纹可复用") && await start.isEnabled();
+  }, 10000);
+  await driver.findElement(By.xpath("//button[text()='开始运行']")).click();
+  try {
+    await driver.wait(async () => {
+      const alerts = await driver.findElements(By.css('[role="alert"]'));
+      if (alerts.length) throw new Error(await alerts[0].getText());
+      const notes = await driver.findElements(By.css(".run-center [role='note']"));
+      return notes.length > 0 && (await notes[0].getText()).includes("运行结束");
+    }, 30000);
+  } catch (err) {
+    const body = await driver.findElement(By.css("main")).getText();
+    throw new Error(`${err instanceof Error ? err.message : err}\n${body}`);
+  }
+  const doneText = await driver.findElement(By.css(".run-center")).getText();
+  assert.match(doneText, /子进程已回收/);
+  assert.match(doneText, /差异 /);
+  await driver.executeScript("document.querySelector('.run-center').scrollIntoView({block:'center'})");
+  const runPng = Buffer.from(await driver.takeScreenshot(), "base64");
+  writeFileSync(resolve(out, "window.png"), runPng);
+  console.log("WebView2", runPng.readUInt32BE(16), runPng.readUInt32BE(20));
   await driver.quit();
   driver = undefined;
   for (let i = 0; i < 20 && instances().length; i++) await delay(250);
