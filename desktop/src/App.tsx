@@ -54,7 +54,85 @@ type PreviewRow = {
   kinds: string[];
 };
 
+type FieldRule = {
+  canonical_name: string;
+  field_type: string;
+  decimal?: { scale: number; rounding?: string };
+  date_format?: string;
+  null_markers?: string[];
+};
+
+type RuleContract = {
+  protocol: number;
+  input_mapping: Record<string, string>;
+  left_mapping: Record<string, string>;
+  right_mapping: Record<string, string>;
+  fields: FieldRule[];
+  business_keys: string[];
+  ignored_fields: { field: string; reason: string }[];
+  allowed_changes: { rule_id: string; field: string; reason: string; revision: number; key_scope?: string }[];
+};
+
+type RuleDraft = {
+  draft_id: string;
+  name: string;
+  config_json: string;
+  edit_reason: string;
+  base_profile_id?: string | null;
+  base_revision?: number | null;
+};
+
+type RuleRevision = {
+  profile_id: string;
+  revision: number;
+  name: string;
+  config_json: string;
+  edit_reason: string;
+};
+
+type RuleEditor = {
+  draft: RuleDraft;
+  revisions: RuleRevision[];
+  latest_revision?: RuleRevision | null;
+  default_contract: RuleContract;
+};
+
+type RuleCompile = {
+  can_run: boolean;
+  violations?: { field_path: string; code: string; message: string }[];
+};
+
+type RuleImpact = {
+  can_run: boolean;
+  compile?: RuleCompile;
+  key_merge_risk_groups?: number;
+  key_merge_risk_rows?: number;
+  conversion_error_rows?: number;
+};
+
 type Blocker = { kind: string; location: string; detail: string };
+
+const formatMap = (map: Record<string, string> = {}) =>
+  Object.entries(map).map(([src, canon]) => `${src}=${canon}`).join(", ");
+
+const parseMap = (text: string) => {
+  const out: Record<string, string> = {};
+  for (const part of text.split(/[,\n]/)) {
+    const [src, canon] = part.split("=").map(item => item.trim());
+    if (src && canon) out[src] = canon;
+  }
+  return out;
+};
+
+const parseContract = (raw: string, fallback: RuleContract): RuleContract => {
+  try {
+    const parsed = JSON.parse(raw) as RuleContract;
+    if (parsed && parsed.protocol === 1 && Array.isArray(parsed.fields)) return parsed;
+  } catch {
+    /* 草稿尚未形成合法契约时回退到默认可编辑模板 */
+  }
+  return fallback;
+};
 
 type InspectResult = {
   ok?: boolean;
@@ -87,6 +165,26 @@ export function App() {
   const [delimiter, setDelimiter] = useState(",");
   const [inspectProgress, setInspectProgress] = useState("");
   const [inspect, setInspect] = useState<InspectResult | null>(null);
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [draft, setDraft] = useState<RuleDraft | null>(null);
+  const [contract, setContract] = useState<RuleContract | null>(null);
+  const [revisions, setRevisions] = useState<RuleRevision[]>([]);
+  const [reviewing, setReviewing] = useState<RuleRevision | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const [leftMap, setLeftMap] = useState("");
+  const [rightMap, setRightMap] = useState("");
+  const [keys, setKeys] = useState("");
+  const [ignoreField, setIgnoreField] = useState("");
+  const [ignoreReason, setIgnoreReason] = useState("");
+  const [allowField, setAllowField] = useState("");
+  const [allowReason, setAllowReason] = useState("");
+  const [nullField, setNullField] = useState("product_name");
+  const [nullMarkers, setNullMarkers] = useState("");
+  const [scaleField, setScaleField] = useState("amount");
+  const [scale, setScale] = useState("2");
+  const [compile, setCompile] = useState<RuleCompile | null>(null);
+  const [impact, setImpact] = useState<RuleImpact | null>(null);
+  const [ruleNotice, setRuleNotice] = useState("");
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -132,6 +230,92 @@ export function App() {
     await loadHistory("", false);
     setVersion("");
     setIncludeArchived(false);
+    await loadRules();
+  }
+
+  function applyContract(next: RuleContract) {
+    setContract(next);
+    setLeftMap(formatMap(next.left_mapping));
+    setRightMap(formatMap(next.right_mapping));
+    setKeys(next.business_keys.join(","));
+    setIgnoreField(next.ignored_fields[0]?.field ?? "");
+    setIgnoreReason(next.ignored_fields[0]?.reason ?? "");
+    setAllowField(next.allowed_changes[0]?.field ?? "");
+    setAllowReason(next.allowed_changes[0]?.reason ?? "");
+    const amount = next.fields.find(field => field.canonical_name === "amount");
+    setScale(String(amount?.decimal?.scale ?? 2));
+    const named = next.fields.find(field => field.canonical_name === nullField) ?? next.fields[0];
+    setNullMarkers((named?.null_markers ?? []).join(","));
+  }
+
+  function currentContract(): RuleContract {
+    if (!contract) throw new Error("尚未加载规则");
+    const fields = contract.fields.map(field => {
+      const next = { ...field };
+      if (field.canonical_name === scaleField && field.field_type === "decimal") {
+        next.decimal = { scale: Number(scale) || 0, rounding: field.decimal?.rounding ?? "half_up" };
+      }
+      if (field.canonical_name === nullField) {
+        next.null_markers = nullMarkers.split(",").map(item => item.trim()).filter(Boolean);
+      }
+      return next;
+    });
+    return {
+      ...contract,
+      left_mapping: parseMap(leftMap),
+      right_mapping: parseMap(rightMap),
+      input_mapping: parseMap(leftMap),
+      fields,
+      business_keys: keys.split(",").map(item => item.trim()).filter(Boolean),
+      ignored_fields: ignoreField.trim()
+        ? [{ field: ignoreField.trim(), reason: ignoreReason.trim() || "未填写理由" }]
+        : [],
+      allowed_changes: allowField.trim()
+        ? [{
+            rule_id: "allow-1",
+            field: allowField.trim(),
+            reason: allowReason.trim() || "未填写理由",
+            revision: (draft?.base_revision ?? 1) + 1,
+          }]
+        : [],
+    };
+  }
+
+  async function loadRules() {
+    const editor = await dispatch<RuleEditor>("load_rule_editor", {});
+    setDraft(editor.draft);
+    setRevisions(editor.revisions);
+    applyContract(parseContract(editor.draft.config_json, editor.default_contract));
+    setReviewing(null);
+    setDirty(false);
+    setCompile(null);
+    setImpact(null);
+    setRuleNotice("");
+    setRulesOpen(true);
+  }
+
+  async function saveDraft(reason = "离开前保留草稿") {
+    if (!draft || readonly) return;
+    const saved = await dispatch<RuleDraft>("save_rule_draft", {
+      draft_id: draft.draft_id || undefined,
+      name: draft.name || "规则草稿",
+      config_json: JSON.stringify(currentContract()),
+      edit_reason: reason,
+      base_profile_id: draft.base_profile_id ?? revisions.at(-1)?.profile_id,
+      base_revision: draft.base_revision ?? revisions.at(-1)?.revision,
+    });
+    setDraft(saved);
+    setDirty(false);
+    setRuleNotice("已保留规则草稿");
+  }
+
+  async function leaveRules() {
+    if (dirty) {
+      const keep = window.confirm("规则尚未保存为修订。是否保留草稿并离开？");
+      if (!keep) return;
+      await saveDraft();
+    }
+    setRulesOpen(false);
   }
 
   async function chooseInput(next: { artifact_id: string; file_name: string }) {
@@ -340,6 +524,141 @@ export function App() {
             </div>
           ) : null}
         </section>
+      ) : null}
+      {opened && rulesOpen && contract ? (
+        <section className="rules" aria-label="规则编辑">
+          <h2>规则编辑</h2>
+          {reviewing ? <p>正在回看修订 {reviewing.revision} · {reviewing.edit_reason}</p> : <p>当前草稿可编辑，历史修订只能新建</p>}
+          <label>
+            左侧映射
+            <input value={leftMap} disabled={Boolean(reviewing) || readonly}
+              onChange={event => { setLeftMap(event.target.value); setDirty(true); }} />
+          </label>
+          <label>
+            右侧映射
+            <input value={rightMap} disabled={Boolean(reviewing) || readonly}
+              onChange={event => { setRightMap(event.target.value); setDirty(true); }} />
+          </label>
+          <label>
+            业务键
+            <input value={keys} disabled={Boolean(reviewing) || readonly}
+              onChange={event => { setKeys(event.target.value); setDirty(true); }} />
+          </label>
+          <label>
+            精度字段
+            <input value={scaleField} disabled={Boolean(reviewing) || readonly}
+              onChange={event => { setScaleField(event.target.value); setDirty(true); }} />
+          </label>
+          <label>
+            小数位
+            <input value={scale} disabled={Boolean(reviewing) || readonly}
+              onChange={event => { setScale(event.target.value); setDirty(true); }} />
+          </label>
+          <label>
+            空值字段
+            <input value={nullField} disabled={Boolean(reviewing) || readonly}
+              onChange={event => { setNullField(event.target.value); setDirty(true); }} />
+          </label>
+          <label>
+            空值标记
+            <input value={nullMarkers} disabled={Boolean(reviewing) || readonly}
+              onChange={event => { setNullMarkers(event.target.value); setDirty(true); }} />
+          </label>
+          <label>
+            忽略字段
+            <input value={ignoreField} disabled={Boolean(reviewing) || readonly}
+              onChange={event => { setIgnoreField(event.target.value); setDirty(true); }} />
+          </label>
+          <label>
+            忽略理由
+            <input value={ignoreReason} disabled={Boolean(reviewing) || readonly}
+              onChange={event => { setIgnoreReason(event.target.value); setDirty(true); }} />
+          </label>
+          <label>
+            允许字段
+            <input value={allowField} disabled={Boolean(reviewing) || readonly}
+              onChange={event => { setAllowField(event.target.value); setDirty(true); }} />
+          </label>
+          <label>
+            允许理由
+            <input value={allowReason} disabled={Boolean(reviewing) || readonly}
+              onChange={event => { setAllowReason(event.target.value); setDirty(true); }} />
+          </label>
+          <div className="actions">
+            <button disabled={busy || readonly || Boolean(reviewing)} onClick={() => run(() => saveDraft("手动保存草稿"))}>保存草稿</button>
+            <button disabled={busy || Boolean(reviewing)} onClick={() => run(async () => {
+              const compiled = await dispatch<RuleCompile>("compile_rule_draft", {
+                config_json: JSON.stringify(currentContract()),
+              });
+              setCompile(compiled);
+              setRuleNotice(compiled.can_run ? "规则可以运行" : `冲突规则不能运行：${compiled.violations?.[0]?.code ?? "RULE_CONFLICT"}`);
+            })}>检查冲突</button>
+            <button disabled={busy || Boolean(reviewing)} onClick={() => run(async () => {
+              const file = artifact ?? (trial
+                ? await dispatch<{ artifact_id: string; file_name: string }>("register_trial_input", { side: "left" })
+                : null);
+              if (!file) throw new Error("请先选择输入");
+              if (!artifact) setArtifact(file);
+              const preview = await dispatch<RuleImpact>("preview_rule_impact", {
+                artifact_id: file.artifact_id,
+                config_json: JSON.stringify(currentContract()),
+                full_scan: true,
+              });
+              setImpact(preview);
+              setCompile(preview.compile ?? { can_run: preview.can_run });
+              setRuleNotice(preview.can_run
+                ? `键合并 ${preview.key_merge_risk_groups} 组 ${preview.key_merge_risk_rows} 行`
+                : `冲突规则不能运行：${preview.compile?.violations?.[0]?.code ?? "RULE_CONFLICT"}`);
+            })}>预演影响</button>
+            <button disabled={busy || readonly || Boolean(reviewing) || !draft?.draft_id} onClick={() => run(async () => {
+              await saveDraft("保存新修订");
+              const frozen = await dispatch<RuleRevision>("freeze_rule_revision", { draft_id: draft!.draft_id });
+              await loadRules();
+              setRuleNotice(`已保存修订 ${frozen.revision}`);
+            })}>保存新修订</button>
+            <button disabled={busy} onClick={() => run(leaveRules)}>离开规则</button>
+          </div>
+          {revisions.length ? (
+            <ul className="rule-revisions">
+              {revisions.map(item => (
+                <li key={`${item.profile_id}-${item.revision}`}>
+                  <button disabled={busy} onClick={() => run(async () => {
+                    if (dirty) {
+                      const keep = window.confirm("规则尚未保存为修订。是否保留草稿并回看旧版？");
+                      if (!keep) return;
+                      await saveDraft();
+                    }
+                    const rev = await dispatch<RuleRevision>("get_rule_revision", {
+                      profile_id: item.profile_id, revision: item.revision,
+                    });
+                    setReviewing(rev);
+                    applyContract(parseContract(rev.config_json, contract));
+                    setDirty(false);
+                    setRuleNotice(`已回看修订 ${rev.revision}`);
+                  })}>{`回看修订 ${item.revision}`}</button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {reviewing ? (
+            <button disabled={busy || readonly} onClick={() => run(async () => {
+              setReviewing(null);
+              await loadRules();
+              setRuleNotice("已回到草稿，保存将新建修订");
+            })}>回到草稿</button>
+          ) : null}
+          {compile && !compile.can_run ? (
+            <ul className="rule-conflicts">
+              {(compile.violations ?? []).map(item => (
+                <li key={`${item.field_path}-${item.code}`}>{item.field_path} · {item.code} · {item.message}</li>
+              ))}
+            </ul>
+          ) : null}
+          {impact?.can_run ? <p className="rule-impact">影响预览 · 键合并 {impact.key_merge_risk_groups} 组 · {impact.key_merge_risk_rows} 行</p> : null}
+          {ruleNotice ? <p role="note">{ruleNotice}</p> : null}
+        </section>
+      ) : opened ? (
+        <button disabled={busy} onClick={() => run(loadRules)}>打开规则</button>
       ) : null}
     </main>
   );

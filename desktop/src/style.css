@@ -66,3 +66,13 @@ button:disabled { opacity: 0.6; }
 .inspect select { margin-left: 0.4rem; font: inherit; }
 .inspect-result { margin-top: 0.75rem; }
 .inspect-result ul, .inspect-result ol { padding-left: 1.2rem; }
+.rules {
+  width: min(42rem, 100%);
+  margin-top: 1.75rem;
+  text-align: left;
+}
+.rules h2 { font-size: 1.1rem; margin: 0 0 0.75rem; }
+.rules label { display: block; margin: 0.4rem 0; }
+.rules input { margin-left: 0.4rem; font: inherit; width: min(28rem, 70%); }
+.rule-revisions, .rule-conflicts { padding-left: 1.2rem; }
+.rule-impact { margin-top: 0.75rem; }

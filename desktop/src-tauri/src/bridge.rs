@@ -300,6 +300,110 @@ impl Bridge {
                 response.request_id.clone_from(&req.request_id);
                 Ok(response)
             }
+            "load_rule_editor" => {
+                if req.params.as_object().is_none_or(|p| !p.is_empty()) {
+                    return Err("规则编辑不接受路径参数".into());
+                }
+                let data = self.session.load_rule_editor()?;
+                let mut response = CommandEnvelope::ok("load_rule_editor", "已读取规则草稿", &data);
+                response.request_id.clone_from(&req.request_id);
+                Ok(response)
+            }
+            "save_rule_draft" => {
+                #[derive(Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct SaveDraft {
+                    #[serde(default)]
+                    draft_id: Option<String>,
+                    name: String,
+                    config_json: String,
+                    edit_reason: String,
+                    #[serde(default)]
+                    base_profile_id: Option<String>,
+                    #[serde(default)]
+                    base_revision: Option<u32>,
+                }
+                let params: SaveDraft =
+                    serde_json::from_value(req.params.clone()).map_err(|_| "无效规则草稿")?;
+                let data = self.session.save_rule_draft(
+                    params.draft_id.as_deref(),
+                    &params.name,
+                    &params.config_json,
+                    &params.edit_reason,
+                    params.base_profile_id.as_deref(),
+                    params.base_revision,
+                )?;
+                let mut response = CommandEnvelope::ok("save_rule_draft", "已保存规则草稿", &data);
+                response.request_id.clone_from(&req.request_id);
+                Ok(response)
+            }
+            "compile_rule_draft" => {
+                #[derive(Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct CompileDraft {
+                    config_json: String,
+                }
+                let params: CompileDraft =
+                    serde_json::from_value(req.params.clone()).map_err(|_| "无效规则编译参数")?;
+                let data = self.session.compile_rule_draft(&params.config_json)?;
+                let mut response =
+                    CommandEnvelope::ok("compile_rule_draft", "已编译规则草稿", &data);
+                response.request_id.clone_from(&req.request_id);
+                Ok(response)
+            }
+            "preview_rule_impact" => {
+                #[derive(Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct PreviewImpact {
+                    artifact_id: String,
+                    config_json: String,
+                    #[serde(default)]
+                    full_scan: bool,
+                }
+                let params: PreviewImpact =
+                    serde_json::from_value(req.params.clone()).map_err(|_| "无效规则预演参数")?;
+                let path = self.selection.path(&params.artifact_id)?;
+                let data = self.session.preview_rule_impact(
+                    &path,
+                    &params.config_json,
+                    params.full_scan,
+                )?;
+                let mut response =
+                    CommandEnvelope::ok("preview_rule_impact", "已生成规则影响预览", &data);
+                response.request_id.clone_from(&req.request_id);
+                Ok(response)
+            }
+            "freeze_rule_revision" => {
+                #[derive(Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct FreezeDraft {
+                    draft_id: String,
+                }
+                let params: FreezeDraft =
+                    serde_json::from_value(req.params.clone()).map_err(|_| "缺少草稿标识")?;
+                let data = self.session.freeze_rule_revision(&params.draft_id)?;
+                let mut response =
+                    CommandEnvelope::ok("freeze_rule_revision", "已保存新修订", &data);
+                response.request_id.clone_from(&req.request_id);
+                Ok(response)
+            }
+            "get_rule_revision" => {
+                #[derive(Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct RevisionRef {
+                    profile_id: String,
+                    revision: u32,
+                }
+                let params: RevisionRef =
+                    serde_json::from_value(req.params.clone()).map_err(|_| "无效修订标识")?;
+                let data = self
+                    .session
+                    .get_rule_revision(&params.profile_id, params.revision)?;
+                let mut response =
+                    CommandEnvelope::ok("get_rule_revision", "已读取规则修订", &data);
+                response.request_id.clone_from(&req.request_id);
+                Ok(response)
+            }
             _ => Err("未登记的桌面操作".into()),
         }
     }
@@ -1152,5 +1256,137 @@ mod tests {
             .iter()
             .any(|b| b["kind"] == "macro" && b["location"] == "xl/vbaProject.bin"));
         let _ = std::fs::remove_file(macro_path);
+    }
+
+    #[test]
+    fn rule_commands_reject_paths_block_conflicts_and_keep_old_revision() {
+        let mut bridge = Bridge::new(Journal::open(std::path::Path::new(":memory:")).unwrap());
+        let req = |op: &str, params: Value| {
+            serde_json::from_value::<EnvelopeRequest>(json!({
+                "operation": op, "protocol": 1, "request_id": "rule", "params": params
+            }))
+            .unwrap()
+        };
+        assert!(bridge
+            .execute(&req("load_rule_editor", json!({"path": "C:/tmp"})), None)
+            .is_err());
+        bridge
+            .execute(&req("start_trial", json!({})), None)
+            .unwrap();
+        let editor = bridge
+            .execute(&req("load_rule_editor", json!({})), None)
+            .unwrap()
+            .data
+            .unwrap();
+        let draft_id = editor["draft"]["draft_id"].as_str().unwrap().to_string();
+        let profile_id = editor["latest_revision"]["profile_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let conflict = crate::project::S0_CONTRACT.replace(
+            "\"ignored_fields\": []",
+            "\"ignored_fields\": [{\"field\":\"sku\",\"reason\":\"非法忽略主键\"}]",
+        );
+        bridge
+            .execute(
+                &req(
+                    "save_rule_draft",
+                    json!({
+                        "draft_id": draft_id,
+                        "name": "试用规则",
+                        "config_json": conflict,
+                        "edit_reason": "故意冲突",
+                        "base_profile_id": profile_id,
+                        "base_revision": 1
+                    }),
+                ),
+                None,
+            )
+            .unwrap();
+        let compiled = bridge
+            .execute(
+                &req("compile_rule_draft", json!({"config_json": conflict})),
+                None,
+            )
+            .unwrap()
+            .data
+            .unwrap();
+        assert_eq!(compiled["can_run"], false);
+        let err = bridge
+            .execute(
+                &req("freeze_rule_revision", json!({"draft_id": draft_id})),
+                None,
+            )
+            .unwrap_err();
+        assert!(err.contains("IGNORE_BUSINESS_KEY_FORBIDDEN"));
+        assert!(bridge
+            .execute(
+                &req(
+                    "preview_rule_impact",
+                    json!({"path": "C:/tmp/a.csv", "config_json": crate::project::S0_CONTRACT})
+                ),
+                None
+            )
+            .is_err());
+        let sample = bridge
+            .execute(&req("register_trial_input", json!({"side": "left"})), None)
+            .unwrap()
+            .data
+            .unwrap();
+        let preview = bridge
+            .execute(
+                &req(
+                    "preview_rule_impact",
+                    json!({
+                        "artifact_id": sample["artifact_id"],
+                        "config_json": crate::project::S0_CONTRACT,
+                        "full_scan": true
+                    }),
+                ),
+                None,
+            )
+            .unwrap()
+            .data
+            .unwrap();
+        assert_eq!(preview["can_run"], true);
+        assert_eq!(preview["key_merge_risk_groups"], 0);
+        bridge
+            .execute(
+                &req(
+                    "save_rule_draft",
+                    json!({
+                        "draft_id": draft_id,
+                        "name": "试用规则",
+                        "config_json": crate::project::S0_CONTRACT,
+                        "edit_reason": "纠正后保存",
+                        "base_profile_id": profile_id,
+                        "base_revision": 1
+                    }),
+                ),
+                None,
+            )
+            .unwrap();
+        let frozen = bridge
+            .execute(
+                &req("freeze_rule_revision", json!({"draft_id": draft_id})),
+                None,
+            )
+            .unwrap()
+            .data
+            .unwrap();
+        assert_eq!(frozen["revision"], 2);
+        let old = bridge
+            .execute(
+                &req(
+                    "get_rule_revision",
+                    json!({"profile_id": profile_id, "revision": 1}),
+                ),
+                None,
+            )
+            .unwrap()
+            .data
+            .unwrap();
+        assert_eq!(old["revision"], 1);
+        assert_eq!(old["edit_reason"], "试用示例");
     }
 }
