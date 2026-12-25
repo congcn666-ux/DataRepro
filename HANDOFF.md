@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D6-15](docs/tasks/records/D6-15.md) 已完成 Windows x64 NSIS 离线安装包与独立 CLI 封装及中文路径安装/复跑/升级/卸载保数据验收并合入 PR #49，从 main 开始最后一项 [D6-16](docs/tasks/D6.md#d6-16) 核对 V1 交付边界。
+**下一步**　所有已启用的 D0–D6 技术任务均已验收并合入 `main`（[D6-16](docs/tasks/records/D6-16.md) 判定为 **V1 技术发行候选**，[用户手册](docs/USER_GUIDE.md) 已就绪）。剩余两项外部条件阻塞（[D5-08](docs/tasks/records/D5-08.md) 真实导入器试点 E13 与 [D6-14](docs/tasks/records/D6-14.md) 未读设计新用户交互试用）；`D4-13` 与 `D7` 保持待启用；GitHub 仓库保持私有。补齐外部实测证据后再复审完整 V1 正式发布。
 
 ## 换模型先核对
 
