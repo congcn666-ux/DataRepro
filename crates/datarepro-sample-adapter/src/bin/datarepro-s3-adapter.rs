@@ -73,6 +73,15 @@ fn run() -> Result<(), String> {
             Some(&build_id),
             CommitStatus::NotCommitted,
         ),
+        "text_trigger" => {
+            let raw = fs::read_to_string(&req.input_path).unwrap_or_default();
+            let variant = if raw.contains("SYN_VIP_TRIGGER") {
+                Variant::B
+            } else {
+                Variant::A
+            };
+            execute(Some(variant), Some(&build_id), CommitStatus::Committed)
+        }
         other => Err(format!("不支持的 S3 模式 `{other}`")),
     }
 }
