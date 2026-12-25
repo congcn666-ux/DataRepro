@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D6-12](docs/tasks/records/D6-12.md) 已完成本地等价全项验收并合入 PR #46，从 main 开始 [D6-13](docs/tasks/D6.md#d6-13)。
+**下一步**　在 `feat/d6-13-consistency` 执行并验证 [D6-13](docs/tasks/records/D6-13.md) 桌面、CLI、离线报告三端一致性核对（S0、S1、S3、S5 去标识化逐项比对，覆盖 F16-T01 与 E12）。
 
 ## 换模型先核对
 
