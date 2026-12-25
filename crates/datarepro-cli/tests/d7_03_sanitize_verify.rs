@@ -242,14 +242,14 @@ fn d7_03_valid_copy_and_f12_t03_miss_timeout_and_second_round_drift() {
         &user,
         "sample-a",
         &adapter_bin("datarepro-sample-adapter-a"),
-        "datarepro-sample-adapter-a@0.1.0",
+        &format!("datarepro-sample-adapter-a@{}", env!("CARGO_PKG_VERSION")),
     );
     let right_b = register(
         &root,
         &user,
         "sample-b",
         &adapter_bin("datarepro-sample-adapter-b"),
-        "datarepro-sample-adapter-b@0.1.0",
+        &format!("datarepro-sample-adapter-b@{}", env!("CARGO_PKG_VERSION")),
     );
     let target = freeze_s1_target_from_baseline(&root, &orig, &seed, &left_a, &right_b, &contract);
 

@@ -204,14 +204,14 @@ fn e14_positive_negative_missing_dependency_drift_and_v1_degradation() {
         &user,
         "sample-a",
         &adapter_bin("datarepro-sample-adapter-a"),
-        "datarepro-sample-adapter-a@0.1.0",
+        &format!("datarepro-sample-adapter-a@{}", env!("CARGO_PKG_VERSION")),
     );
     let right_b = register_path(
         &root,
         &user,
         "sample-b",
         &adapter_bin("datarepro-sample-adapter-b"),
-        "datarepro-sample-adapter-b@0.1.0",
+        &format!("datarepro-sample-adapter-b@{}", env!("CARGO_PKG_VERSION")),
     );
 
     let cmp = cli(

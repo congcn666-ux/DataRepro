@@ -415,13 +415,13 @@ fn check_s1(env: &IsolatedEnv) -> Value {
     write_adapter_ref(
         &left_ref,
         "s1-a",
-        "datarepro-sample-adapter-a@0.1.0",
+        &format!("datarepro-sample-adapter-a@{}", env!("CARGO_PKG_VERSION")),
         &find_sample_bin("datarepro-sample-adapter-a").unwrap(),
     );
     write_adapter_ref(
         &right_ref,
         "s1-b",
-        "datarepro-sample-adapter-b@0.1.0",
+        &format!("datarepro-sample-adapter-b@{}", env!("CARGO_PKG_VERSION")),
         &find_sample_bin("datarepro-sample-adapter-b").unwrap(),
     );
 
@@ -552,7 +552,7 @@ fn check_s3(env: &IsolatedEnv) -> Value {
     write_adapter_ref(
         &left_ref,
         "s3-left-a",
-        "datarepro-sample-adapter-a@0.1.0",
+        &format!("datarepro-sample-adapter-a@{}", env!("CARGO_PKG_VERSION")),
         &find_sample_bin("datarepro-sample-adapter-a").unwrap(),
     );
     write_adapter_ref(

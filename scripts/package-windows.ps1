@@ -62,7 +62,7 @@ $InstallerHash = (Get-FileHash -LiteralPath $InstallerOut -Algorithm SHA256).Has
 $CliHash = (Get-FileHash -LiteralPath $CliOut -Algorithm SHA256).Hash.ToLowerInvariant()
 
 $Summary = [ordered]@{
-    version = '0.1.0'
+    version = '0.1.1'
     arch = 'windows-x64'
     webview_mode = 'offlineInstaller'
     installer = [ordered]@{
@@ -213,12 +213,12 @@ try {
 
         $leftRef = Join-Path $CliSandbox 'left.json'
         $rightRef = Join-Path $CliSandbox 'right.json'
-        $regA = (& $StandaloneCli adapter register --alias offline-a --executable (Join-Path $CliSandbox 'datarepro-sample-adapter-a.exe') --build-id 'datarepro-sample-adapter-a@0.1.0' --format csv --supports-reset --supports-trace --json) | ConvertFrom-Json
+        $regA = (& $StandaloneCli adapter register --alias offline-a --executable (Join-Path $CliSandbox 'datarepro-sample-adapter-a.exe') --build-id 'datarepro-sample-adapter-a@0.1.1' --format csv --supports-reset --supports-trace --json) | ConvertFrom-Json
         if ($LASTEXITCODE -ne 0) { throw "独立 CLI register A 失败" }
         $refA = if ($regA.data.reference) { $regA.data.reference } else { $regA.data }
         [System.IO.File]::WriteAllText($leftRef, ([ordered]@{ alias = $refA.alias; revision = [int]$refA.revision; fingerprint = $refA.fingerprint } | ConvertTo-Json), $Utf8NoBom)
 
-        $regB = (& $StandaloneCli adapter register --alias offline-b --executable (Join-Path $CliSandbox 'datarepro-sample-adapter-b.exe') --build-id 'datarepro-sample-adapter-b@0.1.0' --format csv --supports-reset --supports-trace --json) | ConvertFrom-Json
+        $regB = (& $StandaloneCli adapter register --alias offline-b --executable (Join-Path $CliSandbox 'datarepro-sample-adapter-b.exe') --build-id 'datarepro-sample-adapter-b@0.1.1' --format csv --supports-reset --supports-trace --json) | ConvertFrom-Json
         if ($LASTEXITCODE -ne 0) { throw "独立 CLI register B 失败" }
         $refB = if ($regB.data.reference) { $regB.data.reference } else { $regB.data }
         [System.IO.File]::WriteAllText($rightRef, ([ordered]@{ alias = $refB.alias; revision = [int]$refB.revision; fingerprint = $refB.fingerprint } | ConvertTo-Json), $Utf8NoBom)

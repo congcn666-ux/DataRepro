@@ -49,17 +49,17 @@ DataRepro **全程本地离线运行**——无需联网、无遥测上报、无
 
 前往 [GitHub Releases](https://github.com/congcn666-ux/DataRepro/releases) 下载最新分发包：
 
-- `DataRepro_0.1.0_x64-setup.exe` — NSIS 离线安装包（内嵌桌面程序、Microsoft Edge WebView2 x64 离线引导器、内置演示适配器及协议文件）。
+- `DataRepro_0.1.1_x64-setup.exe` — NSIS 离线安装包（内嵌桌面程序、Microsoft Edge WebView2 x64 离线引导器、内置演示适配器及协议文件）。
 - `datarepro-cli-x64.exe` — 独立命令行工具（不依赖 WebView2，可直接用于脚本与 CI）。
 - `SHA256SUMS.txt` — 安装包与 CLI 的 SHA-256 校验值清单。
 
 ```powershell
 # 核对文件 SHA-256
-Get-FileHash .\DataRepro_0.1.0_x64-setup.exe -Algorithm SHA256
+Get-FileHash .\DataRepro_0.1.1_x64-setup.exe -Algorithm SHA256
 
 # 交互安装：双击安装包运行（完整支持中文路径）
 # 静默安装 / 覆盖升级（保留已有项目数据与历史索引）：
-.\DataRepro_0.1.0_x64-setup.exe /S /D=C:\Tools\DataRepro
+.\DataRepro_0.1.1_x64-setup.exe /S /D=C:\Tools\DataRepro
 
 # 静默卸载（保留项目目录及 %LOCALAPPDATA%\com.congcn.datarepro 历史数据）：
 C:\Tools\DataRepro\uninstall.exe /S
@@ -175,7 +175,7 @@ DataRepro/
 - **本地离线与零自动外发**：分析、约简、复测与导出均不发起任何网络请求。
 - **原件只读保护**：约简与脱敏前后均校验原样本 SHA-256 摘要不变。
 - **严禁夸大结论**：预算耗尽不标 100% 完成；快速验证通过不标完整回归通过；脱敏副本剥离工作簿元信息、绝不导出映射表，并明确列出剩余未替换敏感列，绝不宣称已完全匿名。
-- **当前版本说明**：`v0.1.0` 为**技术发行候选版（Technical RC）**，完整使用与恢复操作见 [docs/USER_GUIDE.md](docs/USER_GUIDE.md) 与 [CHANGELOG.md](CHANGELOG.md)。
+- **当前版本说明**：`v0.1.1` 为**技术发行候选版（Technical RC）**，完整使用与恢复操作见 [docs/USER_GUIDE.md](docs/USER_GUIDE.md) 与 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 参与贡献
 

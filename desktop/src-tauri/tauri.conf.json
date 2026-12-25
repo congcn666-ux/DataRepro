@@ -1,6 +1,6 @@
 {
   "productName": "DataRepro",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "identifier": "com.congcn.datarepro",
   "build": {
     "beforeDevCommand": "npm run dev",

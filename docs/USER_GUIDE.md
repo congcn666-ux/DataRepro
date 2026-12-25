@@ -2,15 +2,15 @@
 
 [返回项目主页](../README.zh-CN.md) · [数据模型与接口契约](04.md) · [协议 v1 规范](contracts/v1.md) · [第三方许可声明](../THIRD_PARTY_NOTICES.md)
 
-> **交付范围说明**：本文档对应 DataRepro `v0.1.0`（Windows x64）技术发行候选包。完整 V1 正式发布尚待补齐真实外部导入器试点与未读设计的真实新用户交互试用。
+> **交付范围说明**：本文档对应 DataRepro `v0.1.1`（Windows x64）技术发行候选包。完整 V1 正式发布尚待补齐真实外部导入器试点与未读设计的真实新用户交互试用。
 
 ## 1. 系统要求与离线安装
 
 - **操作系统**：Windows 11 x64（已在 Windows 11 专业版 26300 x64 实测；Windows 10 x64 与 ARM64 暂未实测）。
-- **离线安装包**：`DataRepro_0.1.0_x64-setup.exe`（NSIS，支持中文路径与普通用户静默/交互安装）。
+- **离线安装包**：`DataRepro_0.1.1_x64-setup.exe`（NSIS，支持中文路径与普通用户静默/交互安装）。
   - 安装包内嵌微软官方 Microsoft Edge WebView2 x64 `offlineInstaller`、5 个 Release 版 Rust 内置演示适配器（`adapters/datarepro-sample-adapter-*.exe`）、完整桌面资源及协议文档，无需预装 Rust、Node.js、Python 或 Java 运行环境。
   - 交互安装：双击运行安装程序，选择任意目录（含中文路径）。
-  - 静默安装 / 覆盖升级：`DataRepro_0.1.0_x64-setup.exe /S /D=<目标安装目录>`。
+  - 静默安装 / 覆盖升级：`DataRepro_0.1.1_x64-setup.exe /S /D=<目标安装目录>`。
   - 静默卸载：`<安装目录>\uninstall.exe /S`。
 - **数据保留承诺**：升级重装与卸载**不会删除**用户项目工作目录及 `%LOCALAPPDATA%\com.congcn.datarepro` 中的历史索引与报告数据。
 - **独立命令行工具**：`datarepro-cli-x64.exe` 可单独拷贝到任意目录（含中文路径）离线运行，不依赖 WebView2。

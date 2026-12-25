@@ -2,6 +2,15 @@
 
 All notable changes to DataRepro are documented in this file.
 
+## [0.1.1] - 2026-12-25 (Technical Release Candidate)
+
+### Added
+- **Bilingual Desktop UI & In-App Settings**: Automatically detects the OS display language on launch (Simplified Chinese for `zh*` locales, English for all other locales) and adds a **Settings** modal accessible from both the launchpad and workspace topbar for instant live switching between **Follow System**, **简体中文**, and **English** with `localStorage` persistence.
+
+### Changed
+- **License**: Switched project licensing to **MIT + NO CLAUDE License (MITNC-1.0)** (`LicenseRef-MITNC-1.0`, source-available; see `LICENSE`), updated Cargo (`license-file`), npm, Tauri NSIS bundler resources, and documentation.
+- **Repository Hygiene**: Expanded `.gitignore` and removed internal planning/workflow artifacts from public Git tracking while keeping user manuals, data contracts, protocol specs, and release assets clean.
+
 ## [0.1.0] - 2026-12-25 (Technical Release Candidate)
 
 ### Added
