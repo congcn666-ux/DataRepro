@@ -454,6 +454,13 @@ try {
   writeFileSync(resolve(out, "D6-12.png"), reportPng);
   console.log("WebView2", reportPng.readUInt32BE(16), reportPng.readUInt32BE(20));
 
+  // 左侧工作流导航点击验证（自动打开未展开的脱敏与分享面板）
+  await driver.executeScript(`
+    const link = [...document.querySelectorAll(".sidebar-nav a")].find(a => a.textContent.includes("脱敏与分享"));
+    link?.click();
+  `);
+  await driver.wait(until.elementLocated(By.css(".sanitize-center")), 10000);
+
   // 设置中自由切换中英文与跟随系统
   await clickText("设置");
   await driver.wait(until.elementLocated(By.css('[role="dialog"]')), 10000);

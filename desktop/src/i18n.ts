@@ -1217,6 +1217,7 @@ const BACKEND_PHRASE_MAP_EN: Record<string, string> = {
     "Default export includes only masked offline HTML & JSON summaries without source files or raw values. Including raw field values requires explicit confirmation.",
   "缺失差异库制品": "Missing diff database artifact",
   "目标已冻结，约简进度在后续任务展示": "Target frozen; ready to start reduction",
+  "尚未完成比较，不能打开差异工作台": "Cannot open Diff Workbench before a comparison run completes",
   "直接来源": "Direct source",
   "推断来源": "Inferred source",
   "未知来源": "Unknown source",
