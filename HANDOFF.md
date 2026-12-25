@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　所有无需真实人类/外部试点的工程与技术任务已全部完成并合入 `main`（含 D0–D3、D4 含 [D4-13](docs/tasks/records/D4-13.md)、D5 除 `D5-08` 外、D6 除 `D6-14` 新用户试用外、全部 M4 / D7 [D7-01](docs/tasks/records/D7-01.md)–[D7-05](docs/tasks/records/D7-05.md)，以及桌面前端精密浅岩灰工作台 UI 重构 `feat/ui-redesign-workbench`）。当前判定为 **V1 + M4 技术发行候选（Technical RC）**；仅余两项需真实外部/人类条件的阻塞项（[D5-08](docs/tasks/records/D5-08.md) 真实导入器试点 E13 与 [D6-14](docs/tasks/records/D6-14.md) 未读设计新用户交互试用）保持阻塞；GitHub 仓库保持私有。
+**下一步**　已按用户指示完成公开前安全审查、双语开源门面（[README.md](README.md) / [README.zh-CN.md](README.zh-CN.md)）、完整双许可（[LICENSE-MIT](LICENSE-MIT) / [LICENSE-APACHE](LICENSE-APACHE)）、开源配套文档（[CHANGELOG.md](CHANGELOG.md)、[CONTRIBUTING.md](CONTRIBUTING.md)）、最新 Windows x64 离线安装包与独立 CLI 重打验机（`D6_15_ALL_VERIFIED`），并准备公开仓库与发布 `v0.1.0` GitHub Release。技术边界仍如实标注两项外部验证项（[D5-08](docs/tasks/records/D5-08.md) 与 [D6-14](docs/tasks/records/D6-14.md)）。
 
 ## 换模型先核对
 
