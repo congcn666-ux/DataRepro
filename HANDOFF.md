@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d6-10-reduce-recovery` 实现并验证 [D6-10](docs/tasks/records/D6-10.md)（中途离开/回到任务、重复取消、强制中断重开、父运行不可改、异版本检查点拒绝恢复、无遗留子进程）。
+**下一步**　在 `feat/d6-10-reduce-recovery` 完成 [D6-10](docs/tasks/records/D6-10.md) 前端中途离开/回到任务、重开恢复 UI、Vitest 及 WebView2 窗口验证（Rust 后端 31 项测试与 Clippy 已通过）。
 
 ## 换模型先核对
 

@@ -26,7 +26,9 @@ use datarepro_infra::csv_reader::CsvStreamReader;
 use datarepro_infra::diff_store::DiffStore;
 use datarepro_infra::dual_compare::{run_dual_import_compare, DualImportCompareRequest};
 use datarepro_infra::hash::{sha256_file_prefixed, sha256_prefixed};
-use datarepro_infra::reduce_recover::{append_event, save_parent_record, ParentReduceRecord};
+use datarepro_infra::reduce_recover::{
+    append_event, recover_child, save_parent_record, ParentReduceRecord,
+};
 use datarepro_infra::target_store::load_run_target;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -114,7 +116,17 @@ pub struct ReduceViewState {
     pub terminal: bool,
     pub curve: Vec<CurvePoint>,
     pub candidates: Vec<CandidateDetail>,
+    #[serde(default)]
+    pub unverified_items: Vec<String>,
+    #[serde(default)]
+    pub recovered_from_disk: bool,
+    #[serde(default = "default_true")]
+    pub parent_immutable: bool,
     pub error: Option<String>,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 #[derive(Default)]
@@ -188,6 +200,22 @@ struct OpenSampleParams {
     artifact_id: String,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReopenReduceParams {
+    run_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ResumeCheckpointParams {
+    parent_reduce_run_id: String,
+    #[serde(default)]
+    max_candidates: Option<u64>,
+    #[serde(default)]
+    total_budget_ms: Option<u64>,
+}
+
 pub struct PreparedReduce {
     pub run_id: String,
     pub parent_run_id: String,
@@ -211,6 +239,9 @@ pub fn handle(bridge: &mut Bridge, operation: &str, params: &Value) -> Result<Va
         "load_reduce_progress" => load_reduce_progress(bridge, params),
         "cancel_reduce" => cancel_reduce(bridge, params),
         "open_reduce_sample" => open_reduce_sample(bridge, params),
+        "list_reduce_runs" => list_reduce_runs(bridge, params),
+        "reopen_reduce_run" => reopen_reduce_run(bridge, params),
+        "resume_reduce_from_checkpoint" => resume_reduce_from_checkpoint(bridge, params),
         _ => Err("未登记的桌面操作".into()),
     }
 }
@@ -347,6 +378,9 @@ pub fn prepare_reduce(bridge: &mut Bridge, params: &Value) -> Result<PreparedRed
         terminal: false,
         curve: Vec::new(),
         candidates: Vec::new(),
+        unverified_items: vec!["尚未完成独立复验".into(), "尚未确认逐行最小性".into()],
+        recovered_from_disk: false,
+        parent_immutable: true,
         error: None,
     };
     bridge.reduce.active_run_id = Some(run_id.clone());
@@ -653,7 +687,26 @@ fn run_reduce_pipeline(
                         }),
                     );
                 }
+                if let Some(snapshot) = bridge.reduce.runs.get(&prepared.run_id).cloned() {
+                    let _ = persist_view_state(&prepared.work_dir, &snapshot);
+                }
             }
+            let live_cp = ReduceCheckpoint::from_best(
+                best_rows.borrow().clone(),
+                logs.borrow().clone(),
+                rem_cand,
+                rem_ms,
+            );
+            let _ = save_parent_record(
+                &prepared.work_dir,
+                &ParentReduceRecord {
+                    run_id: prepared.run_id.clone(),
+                    left_build: prepared.left_adapter.fingerprint.clone(),
+                    right_build: prepared.right_adapter.fingerprint.clone(),
+                    confirmed: true,
+                    checkpoint: live_cp,
+                },
+            );
             verdict
         },
         || {
@@ -755,6 +808,10 @@ fn run_reduce_pipeline(
                 state.independently_rechecked = false;
                 state.row_minimal = false;
                 state.verified_label = "未独立复验（仅最后命中检查点，不宣称逐行最小）".into();
+                state.unverified_items = vec![
+                    format!("{status_label}，尚未执行独立两轮重放复验"),
+                    "未完成逐行复检，不能宣称逐行最小".into(),
+                ];
                 state.can_continue = true;
                 state.recycle_status = recycle_status.into();
                 state.sample_artifact_id = sample_id;
@@ -852,6 +909,11 @@ fn run_reduce_pipeline(
                 "已独立复验 · 未确认稳定最小"
             }
             .into();
+            state.unverified_items = if success {
+                Vec::new()
+            } else {
+                vec!["复验未确认稳定逐行最小".into()]
+            };
             state.can_continue = !success;
             state.recycle_status = "子进程已回收".into();
             state.sample_artifact_id = sample_id;
@@ -1047,7 +1109,24 @@ fn cancel_reduce(bridge: &mut Bridge, params: &Value) -> Result<Value, String> {
             state.recycle_status = "等待子进程回收，将保留最后命中检查点".into();
         }
         if bridge.db.last_kind(&run_id)? != Some(RunEventKind::CancelRequested) {
-            let _ = bridge.emit(&run_id, RunEventKind::CancelRequested, "cancel", None);
+            if let Ok(event) = bridge.emit_with_payload(
+                &run_id,
+                RunEventKind::CancelRequested,
+                "cancel",
+                None,
+                json!({}),
+            ) {
+                if let Ok(store) = bridge.session.opened() {
+                    let events_path = store.root().join("runs").join(&run_id).join("events.jsonl");
+                    let _ = append_event(&events_path, &event);
+                }
+                bridge
+                    .reduce
+                    .events
+                    .entry(run_id.clone())
+                    .or_default()
+                    .push(event);
+            }
         }
     }
     let state = bridge
@@ -1058,6 +1137,7 @@ fn cancel_reduce(bridge: &mut Bridge, params: &Value) -> Result<Value, String> {
     Ok(json!({
         "run_id": run_id,
         "cancel_requested": state.cancel_requested,
+        "duplicate_ignored": already_requested,
         "terminal": state.terminal,
         "recycle_status": state.recycle_status,
         "best_rows_count": state.best_rows_count,
@@ -1089,6 +1169,597 @@ fn open_reduce_sample(bridge: &mut Bridge, params: &Value) -> Result<Value, Stri
         "line_count": all_lines.len(),
         "data_row_count": all_lines.len().saturating_sub(1),
         "preview_lines": preview,
+    }))
+}
+
+fn validate_reduce_run_id(run_id: &str) -> Result<(), String> {
+    if !run_id.starts_with("run_reduce_")
+        || run_id.len() > 80
+        || !run_id
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-')
+    {
+        return Err("无效的约简运行标识".into());
+    }
+    Ok(())
+}
+
+fn list_reduce_runs(bridge: &mut Bridge, params: &Value) -> Result<Value, String> {
+    reject_paths(params, "约简历史列表不接受路径参数")?;
+    if params.as_object().is_none_or(|p| !p.is_empty()) {
+        return Err("约简历史列表不接受额外参数".into());
+    }
+    let project_dir = bridge.session.opened()?.root().to_path_buf();
+    let runs_dir = project_dir.join("runs");
+    let mut ids = BTreeSet::new();
+    for id in bridge.reduce.runs.keys() {
+        ids.insert(id.clone());
+    }
+    if runs_dir.is_dir() {
+        for entry in fs::read_dir(&runs_dir).map_err(|e| e.to_string())? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            if entry.path().is_dir() {
+                if let Some(name) = entry.file_name().to_str() {
+                    if name.starts_with("run_reduce_") {
+                        ids.insert(name.to_string());
+                    }
+                }
+            }
+        }
+    }
+    let mut items = Vec::new();
+    for run_id in ids {
+        if let Some(live) = bridge.reduce.runs.get(&run_id) {
+            let has_cp = runs_dir.join(&run_id).join("parent.json").is_file();
+            items.push(json!({
+                "run_id": live.run_id,
+                "parent_run_id": live.parent_run_id,
+                "status": live.status,
+                "status_label": live.status_label,
+                "best_rows_count": live.best_rows_count,
+                "original_rows": live.original_rows,
+                "judgments": live.judgments,
+                "independently_rechecked": live.independently_rechecked,
+                "can_continue": live.can_continue,
+                "has_checkpoint": has_cp,
+                "recovered_from_disk": live.recovered_from_disk,
+            }));
+            continue;
+        }
+        let dir = runs_dir.join(&run_id);
+        if let Ok((state, _)) = reconstruct_from_disk(&dir, &run_id) {
+            let has_cp = dir.join("parent.json").is_file();
+            items.push(json!({
+                "run_id": state.run_id,
+                "parent_run_id": state.parent_run_id,
+                "status": state.status,
+                "status_label": state.status_label,
+                "best_rows_count": state.best_rows_count,
+                "original_rows": state.original_rows,
+                "judgments": state.judgments,
+                "independently_rechecked": state.independently_rechecked,
+                "can_continue": state.can_continue,
+                "has_checkpoint": has_cp,
+                "recovered_from_disk": true,
+            }));
+        }
+    }
+    Ok(json!({ "runs": items }))
+}
+
+fn reopen_reduce_run(bridge: &mut Bridge, params: &Value) -> Result<Value, String> {
+    reject_paths(params, "重开约简任务不接受路径参数")?;
+    let req: ReopenReduceParams =
+        serde_json::from_value(params.clone()).map_err(|_| "缺少约简运行标识")?;
+    validate_reduce_run_id(&req.run_id)?;
+
+    // 若该任务仍在当前进程运行（中途离开再回到任务），直接返回实时状态而不重启
+    if bridge.reduce.active_run_id.as_deref() == Some(req.run_id.as_str()) {
+        if let Some(live) = bridge.reduce.runs.get(&req.run_id) {
+            bridge.reduce.last_run_id = Some(req.run_id.clone());
+            let events = bridge
+                .reduce
+                .events
+                .get(&req.run_id)
+                .cloned()
+                .unwrap_or_default();
+            let mut val = serde_json::to_value(live).map_err(|e| e.to_string())?;
+            if let Some(obj) = val.as_object_mut() {
+                obj.insert("total_candidates".into(), json!(live.candidates.len()));
+                obj.insert("verdict_filter".into(), json!("all"));
+                obj.insert("events".into(), json!(events));
+            }
+            return Ok(val);
+        }
+    }
+
+    let project_dir = bridge.session.opened()?.root().to_path_buf();
+    let run_dir = project_dir.join("runs").join(&req.run_id);
+    if !run_dir.is_dir() {
+        return Err("找不到指定的历史约简记录".into());
+    }
+    let (mut state, events) = reconstruct_from_disk(&run_dir, &req.run_id)?;
+    let sample_candidate = if run_dir.join("final.csv").is_file() {
+        Some(run_dir.join("final.csv"))
+    } else if run_dir.join("checkpoint_best.csv").is_file() {
+        Some(run_dir.join("checkpoint_best.csv"))
+    } else {
+        None
+    };
+    if let Some(sample_path) = sample_candidate {
+        state.sample_digest = sha256_file_prefixed(&sample_path).ok();
+        state.sample_artifact_id = bridge.reduce.register_sample(sample_path).ok();
+    } else {
+        state.sample_artifact_id = None;
+    }
+
+    let seen: BTreeSet<u64> = events.iter().map(|ev| ev.seq).collect();
+    bridge.reduce.last_run_id = Some(req.run_id.clone());
+    bridge.reduce.runs.insert(req.run_id.clone(), state.clone());
+    bridge
+        .reduce
+        .events
+        .insert(req.run_id.clone(), events.clone());
+    bridge.reduce.seen_seqs.insert(req.run_id.clone(), seen);
+
+    let mut val = serde_json::to_value(&state).map_err(|e| e.to_string())?;
+    if let Some(obj) = val.as_object_mut() {
+        obj.insert("total_candidates".into(), json!(state.candidates.len()));
+        obj.insert("verdict_filter".into(), json!("all"));
+        obj.insert("events".into(), json!(events));
+    }
+    Ok(val)
+}
+
+fn reconstruct_from_disk(
+    run_dir: &Path,
+    run_id: &str,
+) -> Result<(ReduceViewState, Vec<RunEvent>), String> {
+    let events_path = run_dir.join("events.jsonl");
+    let state_path = run_dir.join("reduce_state.json");
+    let parent_path = run_dir.join("parent.json");
+
+    let mut events = Vec::new();
+    let mut seen = BTreeSet::new();
+    if events_path.is_file() {
+        let text = fs::read_to_string(&events_path).map_err(|e| e.to_string())?;
+        for line in text.lines() {
+            if line.trim().is_empty() {
+                continue;
+            }
+            if let Ok(event) = serde_json::from_str::<RunEvent>(line) {
+                if event.run_id == run_id && event.seq > 0 && seen.insert(event.seq) {
+                    events.push(event);
+                }
+            }
+        }
+    }
+    events.sort_by_key(|ev| ev.seq);
+
+    let parent: Option<ParentReduceRecord> = if parent_path.is_file() {
+        fs::read(&parent_path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+    } else {
+        None
+    };
+
+    let mut state = if state_path.is_file() {
+        let bytes = fs::read(&state_path).map_err(|e| e.to_string())?;
+        serde_json::from_slice::<ReduceViewState>(&bytes).map_err(|e| e.to_string())?
+    } else if let Some(ref rec) = parent {
+        let original = events
+            .iter()
+            .find(|ev| ev.event == RunEventKind::Started)
+            .and_then(|ev| ev.payload.get("original_rows"))
+            .and_then(Value::as_u64)
+            .map(|n| n as usize)
+            .unwrap_or(rec.checkpoint.best_rows.len());
+        let parent_run_id = events
+            .iter()
+            .find(|ev| ev.event == RunEventKind::Started)
+            .and_then(|ev| ev.payload.get("parent_run_id"))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let max_candidates = events
+            .iter()
+            .find(|ev| ev.event == RunEventKind::Started)
+            .and_then(|ev| ev.payload.get("max_candidates"))
+            .and_then(Value::as_u64)
+            .unwrap_or(DEFAULT_MAX_CANDIDATES);
+        let total_budget_ms = events
+            .iter()
+            .find(|ev| ev.event == RunEventKind::Started)
+            .and_then(|ev| ev.payload.get("total_budget_ms"))
+            .and_then(Value::as_u64)
+            .unwrap_or(DEFAULT_TOTAL_BUDGET_MS);
+        ReduceViewState {
+            run_id: run_id.into(),
+            parent_run_id,
+            status: "interrupted".into(),
+            status_label: "异常中断（已按持久事件恢复）".into(),
+            stop_reason: Some("interrupted".into()),
+            original_rows: original,
+            best_rows_count: rec.checkpoint.best_rows.len(),
+            best_rows: rec
+                .checkpoint
+                .best_rows
+                .iter()
+                .copied()
+                .take(MAX_BEST_ROWS_PREVIEW)
+                .collect(),
+            judgments: 0,
+            hits: 0,
+            misses: 0,
+            unknowns: 0,
+            cache_enabled: true,
+            cache_hits: 0,
+            process_launches: 0,
+            max_candidates,
+            used_candidates: 0,
+            remaining_candidates: rec.checkpoint.remaining_candidates,
+            total_budget_ms,
+            elapsed_ms: total_budget_ms.saturating_sub(rec.checkpoint.remaining_ms),
+            remaining_ms: rec.checkpoint.remaining_ms,
+            side_timeout_ms: DEFAULT_SIDE_TIMEOUT_MS,
+            timings_ms: ReduceTimings {
+                trial_ms: 0,
+                cache_ms: 0,
+                verify_ms: 0,
+                cleanup_ms: 0,
+                total_ms: 0,
+            },
+            independently_rechecked: rec.checkpoint.independently_rechecked,
+            row_minimal: rec.checkpoint.row_minimal,
+            stability: None,
+            verified_label: "未独立复验（仅最后命中检查点，不宣称逐行最小）".into(),
+            can_continue: !rec.checkpoint.success,
+            cancel_requested: false,
+            recycle_status: "重开恢复 · 父运行只读保护 · 无活动子进程".into(),
+            sample_artifact_id: None,
+            sample_digest: Some(rec.checkpoint.fingerprint.clone()),
+            last_seq: 0,
+            terminal: false,
+            curve: Vec::new(),
+            candidates: Vec::new(),
+            unverified_items: vec![
+                "强制中断前未完成独立两轮重放复验".into(),
+                "未完成逐行复检，不能宣称逐行最小".into(),
+            ],
+            recovered_from_disk: true,
+            parent_immutable: true,
+            error: None,
+        }
+    } else {
+        return Err("缺少可恢复的约简状态或检查点".into());
+    };
+
+    // 用持久事件流补齐任何尚未写入 reduce_state.json 的事件（幂等按 seq 去重）
+    let mut existing_seqs: BTreeSet<u64> = state.candidates.iter().map(|c| c.seq).collect();
+    let mut has_terminal = false;
+    let mut has_cancel = state.cancel_requested;
+    for ev in &events {
+        state.last_seq = state.last_seq.max(ev.seq);
+        match ev.event {
+            RunEventKind::CandidateEvaluated => {
+                if existing_seqs.insert(ev.seq) {
+                    let payload = &ev.payload;
+                    let verdict = payload
+                        .get("verdict")
+                        .and_then(Value::as_str)
+                        .unwrap_or("unknown");
+                    let row_count = payload
+                        .get("row_count")
+                        .and_then(Value::as_u64)
+                        .map(|n| n as usize)
+                        .unwrap_or(state.best_rows_count);
+                    let accepted = payload.get("accepted").and_then(Value::as_bool) == Some(true)
+                        && verdict == "hit"
+                        && row_count < state.best_rows_count;
+                    if accepted {
+                        state.best_rows_count = state.best_rows_count.min(row_count);
+                    }
+                    let judgment_index = payload
+                        .get("judgment_index")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(state.judgments + 1);
+                    state.judgments = state.judgments.saturating_add(1);
+                    match verdict {
+                        "hit" => state.hits = state.hits.saturating_add(1),
+                        "miss" => state.misses = state.misses.saturating_add(1),
+                        _ => state.unknowns = state.unknowns.saturating_add(1),
+                    }
+                    state.used_candidates = payload
+                        .get("used_candidates")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(state.used_candidates + 1);
+                    state.remaining_candidates = payload
+                        .get("remaining_candidates")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(state.max_candidates.saturating_sub(state.used_candidates));
+                    let removed_ranges = payload
+                        .get("removed_ranges")
+                        .and_then(Value::as_array)
+                        .map(|arr| {
+                            arr.iter()
+                                .filter_map(Value::as_str)
+                                .map(str::to_string)
+                                .collect::<Vec<_>>()
+                        })
+                        .unwrap_or_else(|| vec!["无删行".into()]);
+                    state.curve.push(CurvePoint {
+                        seq: ev.seq,
+                        judgment_index,
+                        best_rows: state.best_rows_count,
+                    });
+                    state.candidates.push(CandidateDetail {
+                        seq: ev.seq,
+                        judgment_index,
+                        row_count,
+                        removed_ranges,
+                        verdict: verdict.into(),
+                        verdict_label: payload
+                            .get("verdict_label")
+                            .and_then(Value::as_str)
+                            .unwrap_or(verdict)
+                            .into(),
+                        accepted,
+                        reason: payload
+                            .get("reason")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .into(),
+                        cost_ms: payload.get("cost_ms").and_then(Value::as_u64).unwrap_or(0),
+                        from_cache: payload
+                            .get("from_cache")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false),
+                        best_rows_after: state.best_rows_count,
+                    });
+                }
+            }
+            RunEventKind::CancelRequested => {
+                has_cancel = true;
+            }
+            RunEventKind::Terminal => {
+                has_terminal = true;
+            }
+            _ => {}
+        }
+    }
+
+    if let Some(ref rec) = parent {
+        if rec.confirmed && rec.checkpoint.best_rows.len() <= state.best_rows_count {
+            state.best_rows_count = rec.checkpoint.best_rows.len();
+            state.best_rows = rec
+                .checkpoint
+                .best_rows
+                .iter()
+                .copied()
+                .take(MAX_BEST_ROWS_PREVIEW)
+                .collect();
+        }
+    }
+
+    state.recovered_from_disk = true;
+    state.parent_immutable = true;
+    state.cancel_requested = has_cancel;
+
+    if !has_terminal && !state.terminal {
+        state.status = if has_cancel {
+            "cancelled".into()
+        } else {
+            "interrupted".into()
+        };
+        state.status_label = if has_cancel {
+            "已取消（重开已恢复最后命中检查点）".into()
+        } else {
+            "异常中断（重开已按持久事件恢复）".into()
+        };
+        state.stop_reason = Some(
+            if has_cancel {
+                "cancelled"
+            } else {
+                "interrupted"
+            }
+            .into(),
+        );
+        state.independently_rechecked = false;
+        state.row_minimal = false;
+        state.can_continue = true;
+        state.verified_label = "未独立复验（仅最后命中检查点，不宣称逐行最小）".into();
+        state.recycle_status = "重开恢复 · 无活动子进程 · 父运行只读保护".into();
+        state.unverified_items = vec![
+            if has_cancel {
+                "取消前未完成独立两轮重放复验".into()
+            } else {
+                "异常中断前未完成独立两轮重放复验".into()
+            },
+            "未完成逐行复检，不能宣称逐行最小".into(),
+        ];
+    } else if !state.independently_rechecked && state.unverified_items.is_empty() {
+        state.unverified_items = vec![
+            "尚未完成独立两轮重放复验".into(),
+            "未完成逐行复检，不能宣称逐行最小".into(),
+        ];
+    }
+
+    Ok((state, events))
+}
+
+fn resume_reduce_from_checkpoint(bridge: &mut Bridge, params: &Value) -> Result<Value, String> {
+    reject_paths(params, "检查点恢复不接受路径参数")?;
+    let req: ResumeCheckpointParams =
+        serde_json::from_value(params.clone()).map_err(|_| "缺少父约简运行标识")?;
+    validate_reduce_run_id(&req.parent_reduce_run_id)?;
+    let store = bridge.session.writable()?;
+    let project_dir = store.root().to_path_buf();
+    let parent_dir = project_dir.join("runs").join(&req.parent_reduce_run_id);
+    let parent_file = parent_dir.join("parent.json");
+    if !parent_file.is_file() {
+        return Err("父运行缺少已确认检查点，请回到原件重新约简".into());
+    }
+    let left = bridge
+        .session
+        .run
+        .left
+        .clone()
+        .ok_or("恢复前请先绑定左侧适配器")?;
+    let right = bridge
+        .session
+        .run
+        .right
+        .clone()
+        .ok_or("恢复前请先绑定右侧适配器")?;
+    let before_digest = sha256_file_prefixed(&parent_file)?;
+    let child_run_id = format!("run_reduce_child_{}", uuid::Uuid::new_v4().simple());
+
+    // 在独立子目录中按当前构建重验父检查点（若异版本，recover_child 会立即拒绝而不改写父运行）
+    let original_path = bridge
+        .session
+        .run
+        .input
+        .clone()
+        .ok_or("恢复前请先绑定原始输入")?;
+    let seed_path = bridge
+        .session
+        .run
+        .seed
+        .clone()
+        .ok_or("恢复前请先绑定种子文件")?;
+    let (parent_view, _) = reconstruct_from_disk(&parent_dir, &req.parent_reduce_run_id)?;
+    let compare_run_id = if !parent_view.parent_run_id.is_empty() {
+        parent_view.parent_run_id.clone()
+    } else {
+        bridge
+            .session
+            .run
+            .last_run
+            .clone()
+            .ok_or("找不到父比较运行标识")?
+    };
+    let manifest = load_compare_manifest(&project_dir, &compare_run_id)?;
+    let target = load_run_target(&project_dir, &compare_run_id)
+        .map_err(|_| "找不到冻结目标，请回到原件重新约简".to_string())?;
+    let child_dir = project_dir.join("runs").join(&child_run_id);
+
+    let recovered = recover_child(
+        &parent_dir,
+        &child_run_id,
+        &left.fingerprint,
+        &right.fingerprint,
+        |rows| {
+            let _ = fs::create_dir_all(&child_dir);
+            let check_csv = child_dir.join("reverify_checkpoint.csv");
+            if rebuild_csv_candidate(&original_path, &check_csv, rows, &CsvReadOptions::default())
+                .is_err()
+            {
+                return CandidateVerdictKind::Unknown;
+            }
+            let compared = run_dual_import_compare(&DualImportCompareRequest {
+                project_dir: project_dir.clone(),
+                input_path: check_csv,
+                seed_path: seed_path.clone(),
+                left_adapter: left.clone(),
+                right_adapter: right.clone(),
+                contract_path: None,
+                profile_id: Some(manifest.profile_id.clone()),
+                profile_revision: Some(manifest.profile_revision),
+                baseline_label: "baseline-A".into(),
+                candidate_label: "candidate-B".into(),
+                request_reduce: false,
+                timeout_ms: DEFAULT_SIDE_TIMEOUT_MS,
+            });
+            match compared {
+                Ok(done) => judge_run_target(&project_dir, &done.manifest.run_id, &target)
+                    .map(|verdict| verdict.kind)
+                    .unwrap_or(CandidateVerdictKind::Unknown),
+                Err(_) => CandidateVerdictKind::Unknown,
+            }
+        },
+    )
+    .map_err(|e| e.to_string())?;
+
+    let after_digest = sha256_file_prefixed(&parent_file)?;
+    if before_digest != after_digest {
+        return Err("父运行记录意外变化，已中止恢复".into());
+    }
+
+    fs::create_dir_all(&child_dir).map_err(|e| e.to_string())?;
+    let max_candidates = req
+        .max_candidates
+        .unwrap_or(recovered.remaining_candidates.max(1));
+    let total_budget_ms = req.total_budget_ms.unwrap_or(DEFAULT_TOTAL_BUDGET_MS);
+    let child_state = ReduceViewState {
+        run_id: recovered.child_run_id.clone(),
+        parent_run_id: compare_run_id,
+        status: "ready".into(),
+        status_label: format!(
+            "已从父任务 {} 核验恢复子任务（父运行只读未改）",
+            recovered.parent_run_id
+        ),
+        stop_reason: None,
+        original_rows: parent_view.original_rows,
+        best_rows_count: recovered.best_rows.len(),
+        best_rows: recovered
+            .best_rows
+            .iter()
+            .copied()
+            .take(MAX_BEST_ROWS_PREVIEW)
+            .collect(),
+        judgments: 0,
+        hits: 0,
+        misses: 0,
+        unknowns: 0,
+        cache_enabled: true,
+        cache_hits: 0,
+        process_launches: 0,
+        max_candidates,
+        used_candidates: 0,
+        remaining_candidates: max_candidates,
+        total_budget_ms,
+        elapsed_ms: 0,
+        remaining_ms: total_budget_ms,
+        side_timeout_ms: DEFAULT_SIDE_TIMEOUT_MS,
+        timings_ms: ReduceTimings {
+            trial_ms: 0,
+            cache_ms: 0,
+            verify_ms: 0,
+            cleanup_ms: 0,
+            total_ms: 0,
+        },
+        independently_rechecked: false,
+        row_minimal: false,
+        stability: None,
+        verified_label: "已重验父检查点命中，尚未完成独立最小复验".into(),
+        can_continue: true,
+        cancel_requested: false,
+        recycle_status: "子任务已建立 · 父运行只读保护未改".into(),
+        sample_artifact_id: None,
+        sample_digest: parent_view.sample_digest,
+        last_seq: 0,
+        terminal: false,
+        curve: Vec::new(),
+        candidates: Vec::new(),
+        unverified_items: vec!["子任务已重验父检查点，尚未完成最终逐行最小复验".into()],
+        recovered_from_disk: true,
+        parent_immutable: true,
+        error: None,
+    };
+    persist_view_state(&child_dir, &child_state)?;
+    bridge.reduce.last_run_id = Some(recovered.child_run_id.clone());
+    bridge
+        .reduce
+        .runs
+        .insert(recovered.child_run_id.clone(), child_state);
+
+    Ok(json!({
+        "child_run_id": recovered.child_run_id,
+        "parent_reduce_run_id": recovered.parent_run_id,
+        "best_rows_count": recovered.best_rows.len(),
+        "remaining_candidates": max_candidates,
+        "parent_digest_unchanged": true,
     }))
 }
 
@@ -1378,6 +2049,9 @@ mod tests {
                 terminal: false,
                 curve: Vec::new(),
                 candidates: Vec::new(),
+                unverified_items: Vec::new(),
+                recovered_from_disk: false,
+                parent_immutable: true,
                 error: None,
             },
         );
@@ -1631,5 +2305,224 @@ mod tests {
         assert_eq!(final_view["stop_reason"], "time_exhausted", "{final_view}");
         assert_eq!(final_view["independently_rechecked"], false);
         assert_eq!(final_view["can_continue"], true);
+    }
+
+    #[test]
+    fn cancel_duplicate_and_reopen_keeps_last_hit_and_unverified_items() {
+        let _iso = Isolated::new();
+        let shared = Arc::new(Mutex::new(Bridge::new(
+            Journal::open(Path::new(":memory:")).unwrap(),
+        )));
+        let project_root = {
+            let mut bridge = shared.lock().unwrap();
+            setup_s1_frozen_target(&mut bridge);
+            bridge.session.opened().unwrap().root().to_path_buf()
+        };
+        let req: EnvelopeRequest = serde_json::from_value(json!({
+            "protocol": 1,
+            "request_id": "reduce-cancel",
+            "operation": "start_reduce",
+            "params": {"max_candidates": 50, "total_budget_ms": 60_000},
+        }))
+        .unwrap();
+        let started = Bridge::start_reduce(&shared, &req, Channel::new(|_| Ok(()))).unwrap();
+        let run_id = started.data.unwrap()["run_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        // 连续两次取消，验证重复取消幂等
+        let (first_cancel, second_cancel) = {
+            let mut bridge = shared.lock().unwrap();
+            let first = exec(&mut bridge, "cancel_reduce", json!({"run_id": run_id})).unwrap();
+            let second = exec(&mut bridge, "cancel_reduce", json!({"run_id": run_id})).unwrap();
+            (first, second)
+        };
+        assert_eq!(first_cancel["cancel_requested"], true);
+        assert_eq!(first_cancel["duplicate_ignored"], false);
+        assert_eq!(second_cancel["duplicate_ignored"], true);
+
+        for _ in 0..400 {
+            let done = {
+                let mut bridge = shared.lock().unwrap();
+                exec(
+                    &mut bridge,
+                    "load_reduce_progress",
+                    json!({"run_id": run_id}),
+                )
+                .unwrap()["terminal"]
+                    == true
+            };
+            if done {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+
+        // 用全新 Bridge 重开同一项目（F11-T03）
+        let mut reopened = Bridge::new(Journal::open(Path::new(":memory:")).unwrap());
+        let dir_id = reopened.register_dir(project_root).unwrap();
+        exec(
+            &mut reopened,
+            "open_project",
+            json!({"dir_id": dir_id, "readonly": false}),
+        )
+        .unwrap();
+        let list = exec(&mut reopened, "list_reduce_runs", json!({})).unwrap();
+        assert!(list["runs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["run_id"] == run_id));
+        let view = exec(
+            &mut reopened,
+            "reopen_reduce_run",
+            json!({"run_id": run_id}),
+        )
+        .unwrap();
+        assert_eq!(view["status"], "cancelled", "{view}");
+        assert_eq!(view["recovered_from_disk"], true);
+        assert_eq!(view["independently_rechecked"], false);
+        assert!(view["best_rows_count"].as_u64().unwrap() >= 1);
+        assert!(!view["unverified_items"].as_array().unwrap().is_empty());
+        assert!(view["sample_artifact_id"].as_str().is_some());
+        assert!(exec(
+            &mut reopened,
+            "reopen_reduce_run",
+            json!({"run_id": "../escape"}),
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn forced_interruption_reopen_recovers_and_rejects_mismatched_version() {
+        let _iso = Isolated::new();
+        let mut bridge = Bridge::new(Journal::open(Path::new(":memory:")).unwrap());
+        setup_s1_frozen_target(&mut bridge);
+        let project_root = bridge.session.opened().unwrap().root().to_path_buf();
+        let parent_compare_run = bridge.session.run.last_run.clone().unwrap();
+        let left_ref = bridge.session.run.left.clone().unwrap();
+        let right_ref = bridge.session.run.right.clone().unwrap();
+        let input_path = bridge.session.run.input.clone().unwrap();
+        let seed_path = bridge.session.run.seed.clone().unwrap();
+
+        // 模拟强制中断：只写了 events.jsonl（含重复序号、无 Terminal）和 parent.json，没有 reduce_state.json
+        let run_id = "run_reduce_forced_crash";
+        let run_dir = project_root.join("runs").join(run_id);
+        fs::create_dir_all(&run_dir).unwrap();
+        let events_path = run_dir.join("events.jsonl");
+        let start_ev = RunEvent {
+            protocol: NegotiatedVersion(ProtocolVersion::v1()),
+            run_id: run_id.into(),
+            seq: 1,
+            stage: "start".into(),
+            timestamp_utc: "2026-12-25T00:00:00Z".into(),
+            event: RunEventKind::Started,
+            payload: json!({
+                "parent_run_id": parent_compare_run,
+                "original_rows": 1000,
+                "max_candidates": 20,
+                "total_budget_ms": 60000,
+            }),
+        };
+        let cand_ev = RunEvent {
+            protocol: NegotiatedVersion(ProtocolVersion::v1()),
+            run_id: run_id.into(),
+            seq: 2,
+            stage: "candidate".into(),
+            timestamp_utc: "2026-12-25T00:00:01Z".into(),
+            event: RunEventKind::CandidateEvaluated,
+            payload: json!({
+                "judgment_index": 1,
+                "row_count": 2,
+                "removed_ranges": ["第 1-43 行", "第 45-798 行", "第 800-1000 行"],
+                "verdict": "hit",
+                "verdict_label": "命中",
+                "accepted": true,
+                "reason": "命中冻结组合目标",
+                "cost_ms": 50,
+                "from_cache": false,
+                "used_candidates": 1,
+                "remaining_candidates": 19,
+            }),
+        };
+        append_event(&events_path, &start_ev).unwrap();
+        append_event(&events_path, &cand_ev).unwrap();
+        // 故意追加一条重复序号事件，验证重开幂等去重
+        append_event(&events_path, &cand_ev).unwrap();
+
+        let cp_rows = vec![44_u64, 799_u64];
+        let cp_path = run_dir.join("checkpoint_best.csv");
+        let rebuilt =
+            rebuild_csv_candidate(&input_path, &cp_path, &cp_rows, &CsvReadOptions::default())
+                .unwrap();
+        let mut checkpoint = ReduceCheckpoint::from_best(cp_rows.clone(), Vec::new(), 19, 59_000);
+        checkpoint.fingerprint = rebuilt.output_digest;
+        save_parent_record(
+            &run_dir,
+            &ParentReduceRecord {
+                run_id: run_id.into(),
+                left_build: left_ref.fingerprint.clone(),
+                right_build: right_ref.fingerprint.clone(),
+                confirmed: true,
+                checkpoint,
+            },
+        )
+        .unwrap();
+        let parent_digest_before = sha256_file_prefixed(&run_dir.join("parent.json")).unwrap();
+
+        // 全新 Bridge 重开项目并按持久事件恢复（E09）
+        let mut reopened = Bridge::new(Journal::open(Path::new(":memory:")).unwrap());
+        let dir_id = reopened.register_dir(project_root.clone()).unwrap();
+        exec(
+            &mut reopened,
+            "open_project",
+            json!({"dir_id": dir_id, "readonly": false}),
+        )
+        .unwrap();
+        let view = exec(
+            &mut reopened,
+            "reopen_reduce_run",
+            json!({"run_id": run_id}),
+        )
+        .unwrap();
+        assert_eq!(view["status"], "interrupted", "{view}");
+        assert_eq!(view["judgments"], 1);
+        assert_eq!(view["best_rows_count"], 2);
+        assert_eq!(view["independently_rechecked"], false);
+        assert_eq!(view["can_continue"], true);
+        assert!(!view["unverified_items"].as_array().unwrap().is_empty());
+
+        // 异版本检查点必须被拒绝，且父运行不可改
+        let mut wrong_right = right_ref.clone();
+        wrong_right.fingerprint =
+            "sha256:0000000000000000000000000000000000000000000000000000000000000000".into();
+        reopened.session.run.left = Some(left_ref.clone());
+        reopened.session.run.right = Some(wrong_right);
+        reopened.session.run.input = Some(input_path.clone());
+        reopened.session.run.seed = Some(seed_path.clone());
+        let mismatch = exec(
+            &mut reopened,
+            "resume_reduce_from_checkpoint",
+            json!({"parent_reduce_run_id": run_id}),
+        )
+        .unwrap_err();
+        assert!(mismatch.contains("构建已变化"), "{mismatch}");
+
+        // 同版本恢复建立新子任务，且父运行 parent.json 字节完全未变
+        reopened.session.run.right = Some(right_ref);
+        let child = exec(
+            &mut reopened,
+            "resume_reduce_from_checkpoint",
+            json!({"parent_reduce_run_id": run_id}),
+        )
+        .unwrap();
+        assert_eq!(child["parent_digest_unchanged"], true);
+        assert!(child["child_run_id"]
+            .as_str()
+            .unwrap()
+            .starts_with("run_reduce_child_"));
+        let parent_digest_after = sha256_file_prefixed(&run_dir.join("parent.json")).unwrap();
+        assert_eq!(parent_digest_before, parent_digest_after);
     }
 }
