@@ -19,7 +19,10 @@ use tauri::Manager;
 fn smoke_ready(window: tauri::WebviewWindow, heading: String, status: String) {
     assert_eq!(window.label(), "main");
     assert_eq!(heading, "DataRepro");
-    assert_eq!(status, "尚未打开项目");
+    assert!(
+        status == "尚未打开项目" || status == "No project opened",
+        "unexpected initial status: {status}"
+    );
     let size = window.inner_size().expect("读取窗口尺寸");
     assert!(size.width > 0 && size.height > 0);
     println!("DATAREPRO_SMOKE_OK {}x{}", size.width, size.height);

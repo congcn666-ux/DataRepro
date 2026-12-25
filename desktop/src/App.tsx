@@ -10,18 +10,34 @@ import {
   type VerdictFilter,
 } from "./reduceProgress";
 import {
+  detectSystemLocale,
+  detectSystemLocaleTag,
+  loadLocalePreference,
+  MESSAGES,
+  resolveLocale,
+  saveLocalePreference,
+  translateBackendText,
+  type Locale,
+  type LocalePreference,
+  type Messages,
+  type StatusExtraKey,
+} from "./i18n";
+import {
   BrandMark,
   IconAlert,
   IconCase,
+  IconClose,
   IconCopy,
   IconDiff,
   IconFolder,
+  IconGlobe,
   IconHistory,
   IconInspect,
   IconReduce,
   IconReport,
   IconRules,
   IconRun,
+  IconSettings,
   IconShield,
 } from "./icons";
 
@@ -37,6 +53,11 @@ type ProjectStatus = {
   mode?: string;
   readonly?: boolean;
   trial?: boolean;
+};
+
+type OpenedProjectState = {
+  meta: ProjectMeta | ProjectStatus;
+  extraKey: StatusExtraKey;
 };
 
 type HistoryEntry = {
@@ -366,13 +387,31 @@ type SanitizeCenterData = {
   claims_full_anonymization: boolean;
 };
 
+type InspectResult = {
+  ok?: boolean;
+  summary?: string;
+  scanned_rows?: number;
+  column_count?: number;
+  sampled?: boolean;
+  input_digest?: string;
+  columns?: ColumnRisk[];
+  preview_rows?: PreviewRow[];
+  blockers?: Blocker[];
+};
+
 const ROW_HEIGHT = 48;
 const VIEWPORT = 192;
 
-const sideText = (label: string, side?: RunSide | null) => {
-  if (!side) return `${label} 未选择`;
-  if (!side.reusable) return `${label} ${side.alias} · ${side.block_reason ?? "阻止复用"}`;
-  return `${label} ${side.alias} 修订 ${side.revision} · 指纹 ${side.fingerprint} · 重置 ${side.supports_reset ? "可重置" : "不可重置"}`;
+const sideText = (label: string, side: RunSide | null | undefined, t: Messages, locale: Locale) => {
+  if (!side) return t.sideUnselected(label);
+  if (!side.reusable) {
+    return t.sideBlocked(
+      label,
+      side.alias,
+      translateBackendText(locale, side.block_reason ?? "阻止复用"),
+    );
+  }
+  return t.sideReady(label, side.alias, side.revision, side.fingerprint, Boolean(side.supports_reset));
 };
 
 const formatMap = (map: Record<string, string> = {}) =>
@@ -392,28 +431,24 @@ const parseContract = (raw: string, fallback: RuleContract): RuleContract => {
     const parsed = JSON.parse(raw) as RuleContract;
     if (parsed && parsed.protocol === 1 && Array.isArray(parsed.fields)) return parsed;
   } catch {
-    /* 草稿尚未形成合法契约时回退到默认可编辑模板 */
+    /* Fallback to default editable template when draft is incomplete */
   }
   return fallback;
 };
 
-type InspectResult = {
-  ok?: boolean;
-  summary?: string;
-  scanned_rows?: number;
-  column_count?: number;
-  sampled?: boolean;
-  input_digest?: string;
-  columns?: ColumnRisk[];
-  preview_rows?: PreviewRow[];
-  blockers?: Blocker[];
-};
-
-const modeLabel = (mode?: string) =>
-  mode === "dual_import" ? "双导入" : mode === "snapshot_only" ? "双快照" : "";
+const modeLabel = (mode: string | undefined, t: Messages) =>
+  mode === "dual_import" ? t.modeDualImport : mode === "snapshot_only" ? t.modeSnapshotOnly : "";
 
 export function App() {
-  const [status, setStatus] = useState("尚未打开项目");
+  const [localePreference, setLocalePreference] = useState<LocalePreference>(() => loadLocalePreference());
+  const [systemLocale, setSystemLocale] = useState<Locale>(() => detectSystemLocale());
+  const [systemTag, setSystemTag] = useState<string>(() => detectSystemLocaleTag());
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  const locale: Locale = localePreference === "system" ? systemLocale : resolveLocale(localePreference);
+  const t = MESSAGES[locale];
+
+  const [projectState, setProjectState] = useState<OpenedProjectState | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [opened, setOpened] = useState(false);
@@ -514,6 +549,38 @@ export function App() {
   const [sanitizeIncludeSample, setSanitizeIncludeSample] = useState(false);
   const [sanitizeNotice, setSanitizeNotice] = useState("");
   const alertRef = useRef<HTMLParagraphElement | null>(null);
+  const settingsDialogRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    document.documentElement.lang = t.htmlLang;
+    document.title = t.docTitle;
+  }, [t.htmlLang, t.docTitle]);
+
+  useEffect(() => {
+    const onLanguageChange = () => {
+      setSystemLocale(detectSystemLocale());
+      setSystemTag(detectSystemLocaleTag());
+    };
+    window.addEventListener("languagechange", onLanguageChange);
+    return () => window.removeEventListener("languagechange", onLanguageChange);
+  }, []);
+
+  useEffect(() => {
+    if (!settingsOpen) return;
+    settingsDialogRef.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setSettingsOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [settingsOpen]);
+
+  function updateLocalePreference(next: LocalePreference) {
+    setLocalePreference(next);
+    saveLocalePreference(next);
+  }
 
   useEffect(() => {
     if (error && alertRef.current) {
@@ -522,30 +589,37 @@ export function App() {
     }
   }, [error]);
 
+  const status = (() => {
+    if (!projectState) return t.statusNotOpened;
+    const { meta, extraKey } = projectState;
+    const rawName = meta.name ?? t.unnamedProject;
+    const name = translateBackendText(locale, rawName);
+    const mode = modeLabel(meta.mode, t);
+    const flags = [
+      "trial" in meta && meta.trial ? t.flagTrial : "",
+      "readonly" in meta && meta.readonly ? t.flagReadonly : "",
+      t.extraLabels[extraKey],
+    ].filter(Boolean);
+    return `${t.statusOpenedPrefix} ${name}${mode ? ` · ${mode}` : ""}${flags.length ? ` · ${flags.join(" · ")}` : ""}`;
+  })();
+
   async function run(action: () => Promise<void>) {
     setBusy(true);
     setError("");
     try {
       await action();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "操作失败");
+      setError(err instanceof Error ? err.message : t.opFailed);
     } finally {
       setBusy(false);
     }
   }
 
-  function show(meta: ProjectMeta | ProjectStatus, extra = "") {
-    const name = meta.name ?? "未命名项目";
-    const mode = modeLabel(meta.mode);
-    const flags = [
-      "trial" in meta && meta.trial ? "试用" : "",
-      "readonly" in meta && meta.readonly ? "只读" : "",
-      extra,
-    ].filter(Boolean);
-    setStatus(`已打开 ${name}${mode ? ` · ${mode}` : ""}${flags.length ? ` · ${flags.join(" · ")}` : ""}`);
+  function show(meta: ProjectMeta | ProjectStatus, extraKey: StatusExtraKey = "") {
+    setProjectState({ meta, extraKey });
     setOpened(true);
     setReadonly(Boolean("readonly" in meta && meta.readonly));
-    setTrial(Boolean(("trial" in meta && meta.trial) || extra === "试用"));
+    setTrial(Boolean(("trial" in meta && meta.trial) || extraKey === "trial"));
   }
 
   async function loadHistory(nextVersion = version, archived = includeArchived) {
@@ -557,8 +631,8 @@ export function App() {
     setSelected(current => rows.some(row => row.run_id === current) ? current : (rows[0]?.run_id ?? ""));
   }
 
-  async function openAndLoad(meta: ProjectMeta | ProjectStatus, extra = "") {
-    show(meta, extra);
+  async function openAndLoad(meta: ProjectMeta | ProjectStatus, extraKey: StatusExtraKey = "") {
+    show(meta, extraKey);
     setNotice("");
     setArtifact(null);
     setInspect(null);
@@ -655,7 +729,7 @@ export function App() {
     const next = fromReduceSnapshot(snap);
     setReduceState(next);
     setReduceOpen(true);
-    setReduceNotice(next.status_label);
+    setReduceNotice(translateBackendText(locale, next.status_label));
     return next;
   }
 
@@ -673,10 +747,10 @@ export function App() {
     const maxCandidates = Number(reduceMaxCandidates);
     const totalBudgetMs = Number(reduceBudgetMs);
     if (!Number.isInteger(maxCandidates) || maxCandidates < 1) {
-      throw new Error("候选预算必须为正整数");
+      throw new Error(t.reduceBadCandidateBudget);
     }
     if (!Number.isInteger(totalBudgetMs) || totalBudgetMs < 1) {
-      throw new Error("时间预算必须为正整数毫秒");
+      throw new Error(t.reduceBadTimeBudget);
     }
     setReduceSample(null);
     setExpandedSeq(null);
@@ -687,7 +761,7 @@ export function App() {
       cache_enabled: true,
     });
     const initial = await loadReduceProgress(started.run_id);
-    setReduceNotice(initial.status_label);
+    setReduceNotice(translateBackendText(locale, initial.status_label));
   }
 
   async function loadRunCenter() {
@@ -738,7 +812,7 @@ export function App() {
             .then(snap => {
               const next = fromReduceSnapshot(snap);
               setReduceState(next);
-              setReduceNotice(next.status_label);
+              setReduceNotice(translateBackendText(locale, next.status_label));
             })
             .catch(() => undefined);
         }
@@ -753,7 +827,7 @@ export function App() {
           const next = fromReduceSnapshot(snap);
           setReduceState(next);
           if (next.terminal) {
-            setReduceNotice(next.status_label);
+            setReduceNotice(translateBackendText(locale, next.status_label));
           }
         })
         .catch(() => undefined);
@@ -763,7 +837,7 @@ export function App() {
       feed.close();
       window.clearInterval(timer);
     };
-  }, [opened, activeReduceId, activeReduceTerminal, activeReduceStatus]);
+  }, [opened, activeReduceId, activeReduceTerminal, activeReduceStatus, locale]);
 
   function applyContract(next: RuleContract) {
     setContract(next);
@@ -781,7 +855,7 @@ export function App() {
   }
 
   function currentContract(): RuleContract {
-    if (!contract) throw new Error("尚未加载规则");
+    if (!contract) throw new Error(t.rulesNotLoaded);
     const fields = contract.fields.map(field => {
       const next = { ...field };
       if (field.canonical_name === scaleField && field.field_type === "decimal") {
@@ -800,13 +874,13 @@ export function App() {
       fields,
       business_keys: keys.split(",").map(item => item.trim()).filter(Boolean),
       ignored_fields: ignoreField.trim()
-        ? [{ field: ignoreField.trim(), reason: ignoreReason.trim() || "未填写理由" }]
+        ? [{ field: ignoreField.trim(), reason: ignoreReason.trim() || t.rulesNoReason }]
         : [],
       allowed_changes: allowField.trim()
         ? [{
             rule_id: "allow-1",
             field: allowField.trim(),
-            reason: allowReason.trim() || "未填写理由",
+            reason: allowReason.trim() || t.rulesNoReason,
             revision: (draft?.base_revision ?? 1) + 1,
           }]
         : [],
@@ -826,11 +900,11 @@ export function App() {
     setRulesOpen(true);
   }
 
-  async function saveDraft(reason = "离开前保留草稿") {
+  async function saveDraft(reason = t.rulesSaveBeforeLeaveReason) {
     if (!draft || readonly) return;
     const saved = await dispatch<RuleDraft>("save_rule_draft", {
       draft_id: draft.draft_id || undefined,
-      name: draft.name || "规则草稿",
+      name: draft.name || t.rulesDefaultDraftName,
       config_json: JSON.stringify(currentContract()),
       edit_reason: reason,
       base_profile_id: draft.base_profile_id ?? revisions.at(-1)?.profile_id,
@@ -838,12 +912,12 @@ export function App() {
     });
     setDraft(saved);
     setDirty(false);
-    setRuleNotice("已保留规则草稿");
+    setRuleNotice(t.rulesSavedDraftNotice);
   }
 
   async function leaveRules() {
     if (dirty) {
-      const keep = window.confirm("规则尚未保存为修订。是否保留草稿并离开？");
+      const keep = window.confirm(t.rulesConfirmLeave);
       if (!keep) return;
       await saveDraft();
     }
@@ -857,14 +931,14 @@ export function App() {
   }
 
   async function runInspect(full: boolean) {
-    if (!artifact) throw new Error("请先选择输入");
+    if (!artifact) throw new Error(t.inspectSelectInputFirst);
     setInspect(null);
-    setInspectProgress(full ? "正在全量扫描" : "正在采样预览");
+    setInspectProgress(full ? t.inspectRunningFull : t.inspectRunningSample);
     const started = await dispatch<{ run_id: string }>("inspect", {
       artifact_id: artifact.artifact_id, full_scan: full, delimiter,
     });
     const feed = new RunFeed(started.run_id, event => setInspectProgress(event.stage), error => {
-      throw error instanceof Error ? error : new Error("检查进度中断");
+      throw error instanceof Error ? error : new Error(t.inspectInterrupted);
     });
     await feed.subscribe();
     for (let i = 0; i < 200 && feed.exitCode === undefined; i++) {
@@ -872,60 +946,144 @@ export function App() {
       await feed.refresh();
     }
     feed.close();
-    if (feed.exitCode === undefined) throw new Error("检查未在时限内结束");
+    if (feed.exitCode === undefined) throw new Error(t.inspectTimedOut);
     setInspect(await dispatch<InspectResult>("inspect_result", { run_id: started.run_id }));
-    setInspectProgress(feed.exitCode === 0 ? "检查完成" : "检查未通过");
+    setInspectProgress(feed.exitCode === 0 ? t.inspectDone : t.inspectFailed);
   }
 
   const current = history.find(row => row.run_id === selected);
 
+  const systemResolvedName = systemLocale === "zh-CN" ? t.localeNameZh : t.localeNameEn;
+
+  const settingsModal = settingsOpen ? (
+    <div className="settings-backdrop" onClick={() => setSettingsOpen(false)}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="settings-dialog-title"
+        className="settings-dialog"
+        tabIndex={-1}
+        ref={settingsDialogRef}
+        onClick={event => event.stopPropagation()}
+      >
+        <div className="settings-dialog-head">
+          <div className="settings-dialog-title">
+            <IconSettings size={18} />
+            <h2 id="settings-dialog-title">{t.settingsTitle}</h2>
+          </div>
+          <button type="button" onClick={() => setSettingsOpen(false)}>
+            <IconClose size={14} />{t.settingsClose}
+          </button>
+        </div>
+
+        <div className="settings-section">
+          <div className="settings-section-head">
+            <IconGlobe size={16} />
+            <span>{t.settingsLanguageTitle}</span>
+          </div>
+          <p className="settings-desc">{t.settingsLanguageDesc}</p>
+          <span className="settings-detected">{t.settingsSystemDetected(systemResolvedName, systemTag)}</span>
+
+          <div className="settings-option-list" role="radiogroup" aria-label={t.settingsLanguageTitle}>
+            <label className={localePreference === "system" ? "settings-option is-selected" : "settings-option"}>
+              <input
+                type="radio"
+                name="app-locale"
+                value="system"
+                checked={localePreference === "system"}
+                onChange={() => updateLocalePreference("system")}
+              />
+              <span className="settings-option-body">
+                <span className="settings-option-title">{t.settingsOptSystem}</span>
+                <span className="settings-option-hint">{t.settingsOptSystemHint(systemResolvedName)}</span>
+              </span>
+            </label>
+
+            <label className={localePreference === "zh-CN" ? "settings-option is-selected" : "settings-option"}>
+              <input
+                type="radio"
+                name="app-locale"
+                value="zh-CN"
+                checked={localePreference === "zh-CN"}
+                onChange={() => updateLocalePreference("zh-CN")}
+              />
+              <span className="settings-option-body">
+                <span className="settings-option-title">{t.settingsOptZh}</span>
+                <span className="settings-option-hint">{t.settingsOptZhHint}</span>
+              </span>
+            </label>
+
+            <label className={localePreference === "en-US" ? "settings-option is-selected" : "settings-option"}>
+              <input
+                type="radio"
+                name="app-locale"
+                value="en-US"
+                checked={localePreference === "en-US"}
+                onChange={() => updateLocalePreference("en-US")}
+              />
+              <span className="settings-option-body">
+                <span className="settings-option-title">{t.settingsOptEn}</span>
+                <span className="settings-option-hint">{t.settingsOptEnHint}</span>
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <div className="settings-about">
+          <span>{t.settingsAboutTitle}</span>
+          <span>{t.settingsAboutValue}</span>
+        </div>
+      </div>
+    </div>
+  ) : null;
+
   const entryActions = (
     <div className="actions">
       <button disabled={busy} onClick={() => run(async () => {
-        await openAndLoad(await dispatch<ProjectMeta>("start_trial", {}), "试用");
-      })}><IconRun size={14} />试用示例</button>
+        await openAndLoad(await dispatch<ProjectMeta>("start_trial", {}), "trial");
+      })}><IconRun size={14} />{t.actionTrialSample}</button>
       <button disabled={busy} onClick={() => run(async () => {
         const dir = await dispatch<{ dir_id: string; dir_name: string }>("pick_project_dir", {});
         await openAndLoad(await dispatch<ProjectMeta>("create_project", {
           dir_id: dir.dir_id, name: dir.dir_name, mode: "snapshot_only",
         }));
-      })}><IconDiff size={14} />双快照</button>
+      })}><IconDiff size={14} />{t.actionDualSnapshot}</button>
       <button disabled={busy} onClick={() => run(async () => {
         const dir = await dispatch<{ dir_id: string; dir_name: string }>("pick_project_dir", {});
         await openAndLoad(await dispatch<ProjectMeta>("create_project", {
           dir_id: dir.dir_id, name: dir.dir_name, mode: "dual_import",
         }));
-      })}><IconReduce size={14} />双导入</button>
+      })}><IconReduce size={14} />{t.actionDualImport}</button>
       <button disabled={busy} onClick={() => run(async () => {
         const dir = await dispatch<{ dir_id: string; dir_name: string }>("pick_project_dir", {});
         await dispatch<ProjectMeta>("open_project", { dir_id: dir.dir_id, readonly: false });
         await openAndLoad(await dispatch<ProjectStatus>("project_status", {}));
-      })}><IconFolder size={14} />打开项目</button>
+      })}><IconFolder size={14} />{t.actionOpenProject}</button>
       <button disabled={busy} onClick={() => run(async () => {
         const dir = await dispatch<{ dir_id: string; dir_name: string }>("pick_project_dir", {});
         await dispatch<ProjectMeta>("open_project", { dir_id: dir.dir_id, readonly: true });
         await openAndLoad(await dispatch<ProjectStatus>("project_status", {}));
-      })}><IconShield size={14} />只读打开</button>
+      })}><IconShield size={14} />{t.actionOpenReadonly}</button>
       <button disabled={busy} onClick={() => run(async () => {
-        await openAndLoad(await dispatch<ProjectMeta>("start_run_trial", {}), "运行试用");
+        await openAndLoad(await dispatch<ProjectMeta>("start_run_trial", {}), "run_trial");
         await loadRunCenter();
-      })}>试用运行</button>
+      })}>{t.actionTrialRun}</button>
       <button disabled={busy} onClick={() => run(async () => {
-        await openAndLoad(await dispatch<ProjectMeta>("start_diff_trial", {}), "差异试用");
+        await openAndLoad(await dispatch<ProjectMeta>("start_diff_trial", {}), "diff_trial");
         await loadRunCenter();
-      })}>试用差异</button>
+      })}>{t.actionTrialDiff}</button>
       <button disabled={busy} onClick={() => run(async () => {
-        await openAndLoad(await dispatch<ProjectMeta>("start_case_trial", {}), "案例试用");
+        await openAndLoad(await dispatch<ProjectMeta>("start_case_trial", {}), "case_trial");
         await loadCaseLibrary();
-      })}>试用案例与修复</button>
+      })}>{t.actionTrialCase}</button>
       <button disabled={busy} onClick={() => run(async () => {
-        await openAndLoad(await dispatch<ProjectMeta>("start_snapshot_diff_trial", {}), "快照差异试用");
+        await openAndLoad(await dispatch<ProjectMeta>("start_snapshot_diff_trial", {}), "snapshot_diff_trial");
         await loadDiffPage(0, [null], "", "", "");
-      })}>试用快照差异</button>
+      })}>{t.actionTrialSnapshotDiff}</button>
       <button disabled={busy} onClick={() => run(async () => {
-        await openAndLoad(await dispatch<ProjectMeta>("start_ambiguous_diff_trial", {}), "歧义差异试用");
+        await openAndLoad(await dispatch<ProjectMeta>("start_ambiguous_diff_trial", {}), "ambiguous_diff_trial");
         await loadDiffPage(0, [null], "", "", "");
-      })}>试用歧义差异</button>
+      })}>{t.actionTrialAmbiguousDiff}</button>
     </div>
   );
 
@@ -940,24 +1098,20 @@ export function App() {
                 <h1>DataRepro</h1>
               </div>
               <p role="status" className="status-pill">{status}</p>
-              <p className="welcome-subtitle">
-                面向结构化表格导入的跨版本结果比对、最小故障样本自动约简、回归修复对照与本地脱敏分享工作台。
-              </p>
+              <p className="welcome-subtitle">{t.welcomeSubtitle}</p>
               <ul className="welcome-stages">
-                <li><IconInspect size={15} />CSV / 纯值 XLSX 全量风险预检与声明式规则</li>
-                <li><IconDiff size={15} />键序归并、歧义隔离与跨页组合差异定位</li>
-                <li><IconReduce size={15} />预算可控分块约简、逐行复检与双轮独立重放</li>
-                <li><IconShield size={15} />默认遮盖脱敏报告与受保护字段替换复验</li>
+                <li><IconInspect size={15} />{t.welcomeStage1}</li>
+                <li><IconDiff size={15} />{t.welcomeStage2}</li>
+                <li><IconReduce size={15} />{t.welcomeStage3}</li>
+                <li><IconShield size={15} />{t.welcomeStage4}</li>
               </ul>
             </div>
-            <p className="welcome-footnote">离线本机运行 · 无自动外发 · 原样本只读保护</p>
+            <p className="welcome-footnote">{t.welcomeFootnote}</p>
           </aside>
           <div className="welcome-panel">
             <div>
-              <h2 className="welcome-heading">开始新的比对与回归任务</h2>
-              <p className="welcome-desc">
-                选择新建或打开本地项目目录，或一键进入内置合成样例体验完整分析链路。
-              </p>
+              <h2 className="welcome-heading">{t.welcomeHeading}</h2>
+              <p className="welcome-desc">{t.welcomeDesc}</p>
             </div>
             {error ? (
               <p role="alert" ref={alertRef} tabIndex={-1}>
@@ -966,69 +1120,86 @@ export function App() {
               </p>
             ) : null}
             {entryActions}
+            <div className="welcome-panel-footer">
+              <span className="welcome-locale-indicator">
+                <IconGlobe size={14} />
+                {locale === "zh-CN" ? t.localeNameZh : t.localeNameEn}
+              </span>
+              <button
+                type="button"
+                className="settings-trigger"
+                onClick={() => setSettingsOpen(true)}
+              >
+                <IconSettings size={14} />{t.settingsButton}
+              </button>
+            </div>
           </div>
         </div>
+        {settingsModal}
       </main>
     );
   }
 
   return (
     <main className="opened">
-      <aside className="sidebar" aria-label="工作台导航">
+      <aside className="sidebar" aria-label={t.navAria}>
         <div className="brand-lockup">
           <BrandMark size={30} />
           <h1>DataRepro</h1>
         </div>
         <p role="status" className="sidebar-status">{status}</p>
-        <p className="sidebar-section-label">工作流面板</p>
+        <p className="sidebar-section-label">{t.sidebarWorkflowLabel}</p>
         <nav className="sidebar-nav">
           <a href="#panel-history" className={history.length ? "is-active" : undefined}>
-            <IconHistory size={15} />运行历史<span className={history.length ? "sidebar-dot on" : "sidebar-dot"} />
+            <IconHistory size={15} />{t.navHistory}<span className={history.length ? "sidebar-dot on" : "sidebar-dot"} />
           </a>
           <a href="#panel-inspect" className={inspect ? "is-active" : undefined}>
-            <IconInspect size={15} />输入预检<span className={inspect ? "sidebar-dot on" : "sidebar-dot"} />
+            <IconInspect size={15} />{t.navInspect}<span className={inspect ? "sidebar-dot on" : "sidebar-dot"} />
           </a>
           <a href="#panel-rules" className={rulesOpen ? "is-active" : undefined}>
-            <IconRules size={15} />规则编辑<span className={rulesOpen ? "sidebar-dot on" : "sidebar-dot"} />
+            <IconRules size={15} />{t.navRules}<span className={rulesOpen ? "sidebar-dot on" : "sidebar-dot"} />
           </a>
           <a href="#panel-run" className={runOpen ? "is-active" : undefined}>
-            <IconRun size={15} />运行中心<span className={runOpen ? "sidebar-dot on" : "sidebar-dot"} />
+            <IconRun size={15} />{t.navRun}<span className={runOpen ? "sidebar-dot on" : "sidebar-dot"} />
           </a>
           <a href="#panel-diff" className={diffOpen ? "is-active" : undefined}>
-            <IconDiff size={15} />差异工作台<span className={diffOpen ? "sidebar-dot on" : "sidebar-dot"} />
+            <IconDiff size={15} />{t.navDiff}<span className={diffOpen ? "sidebar-dot on" : "sidebar-dot"} />
           </a>
           <a href="#panel-reduce" className={reduceOpen || reduceRunsOpen ? "is-active" : undefined}>
-            <IconReduce size={15} />约简与恢复<span className={reduceOpen ? "sidebar-dot on" : "sidebar-dot"} />
+            <IconReduce size={15} />{t.navReduce}<span className={reduceOpen ? "sidebar-dot on" : "sidebar-dot"} />
           </a>
           <a href="#panel-case" className={caseOpen ? "is-active" : undefined}>
-            <IconCase size={15} />案例与修复<span className={caseOpen ? "sidebar-dot on" : "sidebar-dot"} />
+            <IconCase size={15} />{t.navCase}<span className={caseOpen ? "sidebar-dot on" : "sidebar-dot"} />
           </a>
           <a href="#panel-report" className={reportOpen ? "is-active" : undefined}>
-            <IconReport size={15} />历史报告<span className={reportOpen ? "sidebar-dot on" : "sidebar-dot"} />
+            <IconReport size={15} />{t.navReport}<span className={reportOpen ? "sidebar-dot on" : "sidebar-dot"} />
           </a>
           <a href="#panel-sanitize" className={sanitizeOpen ? "is-active" : undefined}>
-            <IconShield size={15} />脱敏与分享<span className={sanitizeOpen ? "sidebar-dot on" : "sidebar-dot"} />
+            <IconShield size={15} />{t.navSanitize}<span className={sanitizeOpen ? "sidebar-dot on" : "sidebar-dot"} />
           </a>
         </nav>
         <div className="sidebar-switcher">
-          <p className="sidebar-section-label">切换项目或试验场景</p>
+          <p className="sidebar-section-label">{t.sidebarSwitcherLabel}</p>
           {entryActions}
         </div>
       </aside>
       <div className="workspace-main">
         <header className="workspace-topbar">
           <div className="topbar-meta">
-            <span className="topbar-badge">{trial ? "内置试验环境" : "本地工作区"}</span>
-            {readonly ? <span className="topbar-badge warn">只读模式</span> : null}
+            <span className="topbar-badge">{trial ? t.topbarTrialBadge : t.topbarLocalBadge}</span>
+            {readonly ? <span className="topbar-badge warn">{t.topbarReadonlyBadge}</span> : null}
           </div>
           <div className="actions reduce-nav">
-            <button disabled={busy} onClick={() => run(async () => { await loadReduceRuns(); })}><IconHistory size={14} />约简历史与恢复</button>
-            <button disabled={busy} onClick={() => run(async () => { await loadCaseLibrary(); })}><IconCase size={14} />打开案例库</button>
-            <button disabled={busy} onClick={() => run(async () => { await loadReportCenter(); })}><IconReport size={14} />历史报告与导出</button>
-            <button disabled={busy} onClick={() => run(async () => { await loadSanitizeCenter(); })}><IconShield size={14} />脱敏副本与分享</button>
+            <button disabled={busy} onClick={() => run(async () => { await loadReduceRuns(); })}><IconHistory size={14} />{t.topbarReduceHistory}</button>
+            <button disabled={busy} onClick={() => run(async () => { await loadCaseLibrary(); })}><IconCase size={14} />{t.topbarCaseLibrary}</button>
+            <button disabled={busy} onClick={() => run(async () => { await loadReportCenter(); })}><IconReport size={14} />{t.topbarReportCenter}</button>
+            <button disabled={busy} onClick={() => run(async () => { await loadSanitizeCenter(); })}><IconShield size={14} />{t.topbarSanitizeCenter}</button>
             {reduceState && !reduceOpen ? (
-              <button className="btn-primary" disabled={busy} onClick={() => run(async () => { await reopenReduceRun(reduceState.run_id); })}>回到约简任务</button>
+              <button className="btn-primary" disabled={busy} onClick={() => run(async () => { await reopenReduceRun(reduceState.run_id); })}>{t.topbarBackToReduce}</button>
             ) : null}
+            <button type="button" className="settings-trigger" onClick={() => setSettingsOpen(true)}>
+              <IconSettings size={14} />{t.settingsButton}
+            </button>
           </div>
         </header>
         <div className="workspace-content">
@@ -1038,39 +1209,39 @@ export function App() {
               <span>{error}</span>
             </p>
           ) : null}
-          <section id="panel-history" className="panel history" aria-label="运行历史">
+          <section id="panel-history" className="panel history" aria-label={t.historyTitle}>
             <div className="panel-head">
               <div className="panel-title">
                 <IconHistory size={17} />
-                <h2>运行历史</h2>
+                <h2>{t.historyTitle}</h2>
               </div>
-              <span className="panel-hint">按版本筛选、只读复制或预览清理范围</span>
+              <span className="panel-hint">{t.historyHint}</span>
             </div>
             <form className="filters" onSubmit={event => {
               event.preventDefault();
               void run(() => loadHistory());
             }}>
               <label>
-                版本
+                {t.historyVersionLabel}
                 <input value={version} onChange={event => setVersion(event.target.value)} />
               </label>
               <label>
                 <input type="checkbox" checked={includeArchived}
                   onChange={event => setIncludeArchived(event.target.checked)} />
-                包含已归档
+                {t.historyIncludeArchived}
               </label>
-              <button disabled={busy} type="submit">筛选历史</button>
+              <button disabled={busy} type="submit">{t.historyFilterBtn}</button>
             </form>
-            {history.length === 0 ? <p>没有匹配的运行</p> : (
+            {history.length === 0 ? <p>{t.historyEmpty}</p> : (
               <ul>
                 {history.map(row => (
                   <li key={row.run_id}>
                     <label>
                       <input type="radio" name="run" checked={selected === row.run_id}
                         onChange={() => setSelected(row.run_id)} />
-                      {row.baseline_label} / {row.candidate_label} · {row.status} · {row.outcome}
-                      {row.archived ? " · 已归档" : ""}
-                      {row.missing_inputs.length ? ` · 缺失附件 ${row.missing_inputs.length}` : ""}
+                      {translateBackendText(locale, row.baseline_label)} / {translateBackendText(locale, row.candidate_label)} · {row.status} · {row.outcome}
+                      {row.archived ? t.historyArchivedTag : ""}
+                      {row.missing_inputs.length ? t.historyMissingInputs(row.missing_inputs.length) : ""}
                     </label>
                   </li>
                 ))}
@@ -1081,24 +1252,24 @@ export function App() {
                 const cloned = await dispatch<ClonedRun>("clone_run", { run_id: selected });
                 await loadHistory();
                 setNotice(cloned.expired_input_ids.length
-                  ? `已复制 ${cloned.source_run_id}，需重选 ${cloned.expired_input_ids.length} 个附件`
-                  : `已复制 ${cloned.source_run_id}，历史未改`);
-              })}>复制运行</button>
+                  ? t.historyClonedExpired(cloned.source_run_id, cloned.expired_input_ids.length)
+                  : t.historyClonedClean(cloned.source_run_id));
+              })}>{t.historyCloneBtn}</button>
               <button disabled={busy || readonly || !selected} onClick={() => run(async () => {
                 await dispatch("archive_run", { run_id: selected });
                 await loadHistory();
-                setNotice("已归档所选运行");
-              })}>归档运行</button>
+                setNotice(t.historyArchivedNotice);
+              })}>{t.historyArchiveBtn}</button>
               <button disabled={busy || !selected} onClick={() => run(async () => {
                 const preview = await dispatch<CleanupPreview>("preview_cleanup", {
                   action: "archive_run", run_id: selected,
                 });
                 setNotice(preview.blocked
-                  ? (preview.block_reason ?? "清理被阻止")
+                  ? (preview.block_reason ?? t.historyCleanupBlockedDefault)
                   : preview.deletes_files
-                    ? `清理将删除文件，可回收 ${preview.reclaimable_bytes} 字节`
-                    : "归档预览不删除文件");
-              })}>预览清理</button>
+                    ? t.historyCleanupDeletes(preview.reclaimable_bytes)
+                    : t.historyCleanupSafe);
+              })}>{t.historyPreviewCleanupBtn}</button>
             </div>
             {current?.missing_inputs.map(inputId => (
               <div className="actions" key={inputId}>
@@ -1106,50 +1277,50 @@ export function App() {
                   const file = await dispatch<{ artifact_id: string; file_name: string }>("pick_input", {});
                   await dispatch("rebind_input", { input_id: inputId, artifact_id: file.artifact_id });
                   await loadHistory();
-                  setNotice(`已重新绑定 ${file.file_name}`);
-                })}>重新选择附件</button>
+                  setNotice(t.historyReboundNotice(file.file_name));
+                })}>{t.historyRebindBtn}</button>
               </div>
             ))}
             {notice ? <p role="note">{notice}</p> : null}
           </section>
 
-          <section id="panel-inspect" className="panel inspect" aria-label="输入预检">
+          <section id="panel-inspect" className="panel inspect" aria-label={t.inspectTitle}>
             <div className="panel-head">
               <div className="panel-title">
                 <IconInspect size={17} />
-                <h2>输入预检</h2>
+                <h2>{t.inspectTitle}</h2>
               </div>
-              <span className="panel-hint">采样与全量类型剖析，阻断公式、宏与前导零风险</span>
+              <span className="panel-hint">{t.inspectHint}</span>
             </div>
             <div className="filters">
               <button disabled={busy} onClick={() => run(async () => {
                 await chooseInput(await dispatch("pick_input", {}));
-              })}><IconFolder size={14} />选择输入</button>
+              })}><IconFolder size={14} />{t.inspectPickBtn}</button>
               {trial ? (
                 <>
                   <button disabled={busy} onClick={() => run(async () => {
                     await chooseInput(await dispatch("register_trial_input", { side: "left" }));
-                  })}>检查左侧样本</button>
+                  })}>{t.inspectLeftSampleBtn}</button>
                   <button disabled={busy} onClick={() => run(async () => {
                     await chooseInput(await dispatch("register_trial_input", { side: "right" }));
-                  })}>检查右侧样本</button>
+                  })}>{t.inspectRightSampleBtn}</button>
                 </>
               ) : null}
               <label>
-                分隔符
+                {t.inspectDelimiterLabel}
                 <select value={delimiter} onChange={event => setDelimiter(event.target.value)}>
-                  <option value=",">逗号</option>
-                  <option value=";">分号</option>
-                  <option value="tab">制表符</option>
-                  <option value="|">竖线</option>
+                  <option value=",">{t.delimiterComma}</option>
+                  <option value=";">{t.delimiterSemicolon}</option>
+                  <option value="tab">{t.delimiterTab}</option>
+                  <option value="|">{t.delimiterPipe}</option>
                 </select>
               </label>
             </div>
             <div className="inspect-meta">
-              {artifact ? <p>当前输入 <code className="sku-token">{artifact.file_name}</code></p> : <p>尚未选择输入</p>}
+              {artifact ? <p>{t.inspectCurrentInput} <code className="sku-token">{artifact.file_name}</code></p> : <p>{t.inspectNoInput}</p>}
               <div className="actions" style={{ marginTop: 0 }}>
-                <button disabled={busy || !artifact} onClick={() => run(() => runInspect(false))}>采样预览</button>
-                <button className="btn-primary" disabled={busy || !artifact} onClick={() => run(() => runInspect(true))}>全量扫描</button>
+                <button disabled={busy || !artifact} onClick={() => run(() => runInspect(false))}>{t.inspectSampleBtn}</button>
+                <button className="btn-primary" disabled={busy || !artifact} onClick={() => run(() => runInspect(true))}>{t.inspectFullScanBtn}</button>
               </div>
             </div>
             {inspectProgress ? <p className="inspect-progress">{inspectProgress}</p> : null}
@@ -1157,7 +1328,7 @@ export function App() {
               <div className="inspect-result">
                 {inspect.ok === false ? (
                   <>
-                    <p>{inspect.summary ?? "检查未通过"}</p>
+                    <p>{inspect.summary ?? t.inspectFailed}</p>
                     <ul>
                       {(inspect.blockers ?? []).map(blocker => (
                         <li key={`${blocker.kind}-${blocker.location}`}>
@@ -1168,21 +1339,21 @@ export function App() {
                   </>
                 ) : (
                   <>
-                    <p>{inspect.sampled ? "采样预览" : "全量扫描"} · {inspect.scanned_rows} 行 · {inspect.column_count} 列</p>
+                    <p>{t.inspectSummaryLine(Boolean(inspect.sampled), inspect.scanned_rows ?? 0, inspect.column_count ?? 0)}</p>
                     <ul>
                       {(inspect.columns ?? []).map(column => (
                         <li key={column.column_name}>
                           {column.column_name}
-                          {column.has_mixed_types ? ` · 混合类型，首行 ${column.first_mixed_row}` : ""}
-                          {column.leading_zero_count ? ` · 前导零，首行 ${column.first_leading_zero_row}` : ""}
-                          {column.ambiguous_date_count ? ` · 歧义日期，首行 ${column.first_ambiguous_date_row}` : ""}
+                          {column.has_mixed_types ? t.inspectMixedTypes(column.first_mixed_row) : ""}
+                          {column.leading_zero_count ? t.inspectLeadingZero(column.first_leading_zero_row) : ""}
+                          {column.ambiguous_date_count ? t.inspectAmbiguousDate(column.first_ambiguous_date_row) : ""}
                         </li>
                       ))}
                     </ul>
                     <ol>
                       {(inspect.preview_rows ?? []).map(row => (
                         <li key={row.logical_row}>
-                          逻辑行 {row.logical_row} · 物理行 {row.physical_start_row} · {row.kinds.join("/")}
+                          {t.inspectPreviewRow(row.logical_row, row.physical_start_row, row.kinds.join("/"))}
                         </li>
                       ))}
                     </ol>
@@ -1195,97 +1366,97 @@ export function App() {
           {(!rulesOpen || !runOpen) ? (
             <div className="panel-opener-bar">
               {!rulesOpen ? (
-                <button disabled={busy} onClick={() => run(loadRules)}><IconRules size={14} />打开规则</button>
+                <button disabled={busy} onClick={() => run(loadRules)}><IconRules size={14} />{t.openRulesBtn}</button>
               ) : null}
               {!runOpen ? (
-                <button disabled={busy} onClick={() => run(async () => { await loadRunCenter(); })}><IconRun size={14} />打开运行中心</button>
+                <button disabled={busy} onClick={() => run(async () => { await loadRunCenter(); })}><IconRun size={14} />{t.openRunCenterBtn}</button>
               ) : null}
             </div>
           ) : null}
 
           {rulesOpen && contract ? (
-            <section id="panel-rules" className="panel rules" aria-label="规则编辑">
+            <section id="panel-rules" className="panel rules" aria-label={t.rulesTitle}>
               <div className="panel-head">
                 <div className="panel-title">
                   <IconRules size={17} />
-                  <h2>规则编辑</h2>
+                  <h2>{t.rulesTitle}</h2>
                 </div>
                 <span className="panel-hint">
-                  {reviewing ? `只读回看修订 ${reviewing.revision}` : "声明式比较契约与不可变修订管理"}
+                  {reviewing ? t.rulesHintReviewing(reviewing.revision) : t.rulesHintDraft}
                 </span>
               </div>
-              {reviewing ? <p>正在回看修订 {reviewing.revision} · {reviewing.edit_reason}</p> : <p>当前草稿可编辑，历史修订只能新建</p>}
+              {reviewing ? <p>{t.rulesBannerReviewing(reviewing.revision, reviewing.edit_reason)}</p> : <p>{t.rulesBannerDraft}</p>}
               <div className="rules-grid">
                 <label>
-                  左侧映射
+                  {t.rulesLeftMap}
                   <input value={leftMap} disabled={Boolean(reviewing) || readonly}
                     onChange={event => { setLeftMap(event.target.value); setDirty(true); }} />
                 </label>
                 <label>
-                  右侧映射
+                  {t.rulesRightMap}
                   <input value={rightMap} disabled={Boolean(reviewing) || readonly}
                     onChange={event => { setRightMap(event.target.value); setDirty(true); }} />
                 </label>
                 <label>
-                  业务键
+                  {t.rulesBusinessKeys}
                   <input value={keys} disabled={Boolean(reviewing) || readonly}
                     onChange={event => { setKeys(event.target.value); setDirty(true); }} />
                 </label>
                 <label>
-                  精度字段
+                  {t.rulesScaleField}
                   <input value={scaleField} disabled={Boolean(reviewing) || readonly}
                     onChange={event => { setScaleField(event.target.value); setDirty(true); }} />
                 </label>
                 <label>
-                  小数位
+                  {t.rulesScaleDecimals}
                   <input value={scale} disabled={Boolean(reviewing) || readonly}
                     onChange={event => { setScale(event.target.value); setDirty(true); }} />
                 </label>
                 <label>
-                  空值字段
+                  {t.rulesNullField}
                   <input value={nullField} disabled={Boolean(reviewing) || readonly}
                     onChange={event => { setNullField(event.target.value); setDirty(true); }} />
                 </label>
                 <label>
-                  空值标记
+                  {t.rulesNullMarkers}
                   <input value={nullMarkers} disabled={Boolean(reviewing) || readonly}
                     onChange={event => { setNullMarkers(event.target.value); setDirty(true); }} />
                 </label>
                 <label>
-                  忽略字段
+                  {t.rulesIgnoreField}
                   <input value={ignoreField} disabled={Boolean(reviewing) || readonly}
                     onChange={event => { setIgnoreField(event.target.value); setDirty(true); }} />
                 </label>
                 <label>
-                  忽略理由
+                  {t.rulesIgnoreReason}
                   <input value={ignoreReason} disabled={Boolean(reviewing) || readonly}
                     onChange={event => { setIgnoreReason(event.target.value); setDirty(true); }} />
                 </label>
                 <label>
-                  允许字段
+                  {t.rulesAllowField}
                   <input value={allowField} disabled={Boolean(reviewing) || readonly}
                     onChange={event => { setAllowField(event.target.value); setDirty(true); }} />
                 </label>
                 <label>
-                  允许理由
+                  {t.rulesAllowReason}
                   <input value={allowReason} disabled={Boolean(reviewing) || readonly}
                     onChange={event => { setAllowReason(event.target.value); setDirty(true); }} />
                 </label>
               </div>
               <div className="actions">
-                <button disabled={busy || readonly || Boolean(reviewing)} onClick={() => run(() => saveDraft("手动保存草稿"))}>保存草稿</button>
+                <button disabled={busy || readonly || Boolean(reviewing)} onClick={() => run(() => saveDraft(t.rulesSaveDraftManualReason))}>{t.rulesSaveDraftBtn}</button>
                 <button disabled={busy || Boolean(reviewing)} onClick={() => run(async () => {
                   const compiled = await dispatch<RuleCompile>("compile_rule_draft", {
                     config_json: JSON.stringify(currentContract()),
                   });
                   setCompile(compiled);
-                  setRuleNotice(compiled.can_run ? "规则可以运行" : `冲突规则不能运行：${compiled.violations?.[0]?.code ?? "RULE_CONFLICT"}`);
-                })}>检查冲突</button>
+                  setRuleNotice(compiled.can_run ? t.rulesCanRunNotice : t.rulesConflictNotice(compiled.violations?.[0]?.code ?? "RULE_CONFLICT"));
+                })}>{t.rulesCheckConflictsBtn}</button>
                 <button disabled={busy || Boolean(reviewing)} onClick={() => run(async () => {
                   const file = artifact ?? (trial
                     ? await dispatch<{ artifact_id: string; file_name: string }>("register_trial_input", { side: "left" })
                     : null);
-                  if (!file) throw new Error("请先选择输入");
+                  if (!file) throw new Error(t.inspectSelectInputFirst);
                   if (!artifact) setArtifact(file);
                   const preview = await dispatch<RuleImpact>("preview_rule_impact", {
                     artifact_id: file.artifact_id,
@@ -1295,16 +1466,16 @@ export function App() {
                   setImpact(preview);
                   setCompile(preview.compile ?? { can_run: preview.can_run });
                   setRuleNotice(preview.can_run
-                    ? `键合并 ${preview.key_merge_risk_groups} 组 ${preview.key_merge_risk_rows} 行`
-                    : `冲突规则不能运行：${preview.compile?.violations?.[0]?.code ?? "RULE_CONFLICT"}`);
-                })}>预演影响</button>
+                    ? t.rulesImpactNotice(preview.key_merge_risk_groups, preview.key_merge_risk_rows)
+                    : t.rulesConflictNotice(preview.compile?.violations?.[0]?.code ?? "RULE_CONFLICT"));
+                })}>{t.rulesPreviewImpactBtn}</button>
                 <button className="btn-primary" disabled={busy || readonly || Boolean(reviewing) || !draft?.draft_id} onClick={() => run(async () => {
-                  await saveDraft("保存新修订");
+                  await saveDraft(t.rulesSaveRevisionBtn);
                   const frozen = await dispatch<RuleRevision>("freeze_rule_revision", { draft_id: draft!.draft_id });
                   await loadRules();
-                  setRuleNotice(`已保存修订 ${frozen.revision}`);
-                })}>保存新修订</button>
-                <button disabled={busy} onClick={() => run(leaveRules)}>离开规则</button>
+                  setRuleNotice(t.rulesSavedRevisionNotice(frozen.revision));
+                })}>{t.rulesSaveRevisionBtn}</button>
+                <button disabled={busy} onClick={() => run(leaveRules)}>{t.rulesLeaveBtn}</button>
               </div>
               {revisions.length ? (
                 <ul className="rule-revisions">
@@ -1312,7 +1483,7 @@ export function App() {
                     <li key={`${item.profile_id}-${item.revision}`}>
                       <button disabled={busy} onClick={() => run(async () => {
                         if (dirty) {
-                          const keep = window.confirm("规则尚未保存为修订。是否保留草稿并回看旧版？");
+                          const keep = window.confirm(t.rulesConfirmReview);
                           if (!keep) return;
                           await saveDraft();
                         }
@@ -1322,8 +1493,8 @@ export function App() {
                         setReviewing(rev);
                         applyContract(parseContract(rev.config_json, contract));
                         setDirty(false);
-                        setRuleNotice(`已回看修订 ${rev.revision}`);
-                      })}>{`回看修订 ${item.revision}`}</button>
+                        setRuleNotice(t.rulesReviewedRevNotice(rev.revision));
+                      })}>{t.rulesReviewRevBtn(item.revision)}</button>
                     </li>
                   ))}
                 </ul>
@@ -1333,8 +1504,8 @@ export function App() {
                   <button disabled={busy || readonly} onClick={() => run(async () => {
                     setReviewing(null);
                     await loadRules();
-                    setRuleNotice("已回到草稿，保存将新建修订");
-                  })}>回到草稿</button>
+                    setRuleNotice(t.rulesBackToDraftNotice);
+                  })}>{t.rulesBackToDraftBtn}</button>
                 </div>
               ) : null}
               {compile && !compile.can_run ? (
@@ -1344,65 +1515,68 @@ export function App() {
                   ))}
                 </ul>
               ) : null}
-              {impact?.can_run ? <p className="rule-impact">影响预览 · 键合并 {impact.key_merge_risk_groups} 组 · {impact.key_merge_risk_rows} 行</p> : null}
+              {impact?.can_run ? <p className="rule-impact">{t.rulesImpactBanner(impact.key_merge_risk_groups, impact.key_merge_risk_rows)}</p> : null}
               {ruleNotice ? <p role="note">{ruleNotice}</p> : null}
             </section>
           ) : null}
 
           {runOpen && center ? (
-            <section id="panel-run" className="panel run-center" aria-label="运行中心">
+            <section id="panel-run" className="panel run-center" aria-label={t.runTitle}>
               <div className="panel-head">
                 <div className="panel-title">
                   <IconRun size={17} />
-                  <h2>运行中心</h2>
+                  <h2>{t.runTitle}</h2>
                 </div>
-                <span className="panel-hint">受信适配器指纹核对、隔离执行与进程树回收</span>
+                <span className="panel-hint">{t.runHint}</span>
               </div>
               <div className="run-grid">
-                <p className="run-kv">{sideText("左侧", center.left)}</p>
-                <p className="run-kv">{sideText("右侧", center.right)}</p>
-                <p className="run-kv">种子 {center.seed_digest ?? "未选择"}</p>
-                <p className="run-kv">状态 {center.run?.status ?? (center.active ? "running" : "尚未运行")} · 耗时 {center.duration_ms ?? 0} ms</p>
+                <p className="run-kv">{sideText(t.sideLeft, center.left, t, locale)}</p>
+                <p className="run-kv">{sideText(t.sideRight, center.right, t, locale)}</p>
+                <p className="run-kv">{t.runSeed(center.seed_digest)}</p>
+                <p className="run-kv">{t.runStatusLine(center.run?.status ?? (center.active ? "running" : t.runNotStarted), center.duration_ms ?? 0)}</p>
                 <p className="run-kv full-span">
-                  回收 {center.recycle || "没有活动任务"}
-                  {center.hide_fake_diffs ? " · 单侧失败，未展示假差异" : ""}
-                  {center.run?.show_diffs ? ` · 差异 ${center.run.total_diff_items ?? 0} 项` : ""}
+                  {t.runRecycleLine(
+                    translateBackendText(locale, center.recycle) || t.runNoActiveTask,
+                    Boolean(center.hide_fake_diffs),
+                    Boolean(center.run?.show_diffs),
+                    center.run?.total_diff_items ?? 0,
+                  )}
                 </p>
               </div>
               {selfCheck ? <p role="note">{selfCheck}</p> : null}
               {center.close_pending ? (
                 <div className="close-prompt">
-                  <p>活动任务尚未结束，可等待完成或取消</p>
+                  <p>{t.runClosePrompt}</p>
                   <button disabled={busy} onClick={() => run(async () => {
                     const result = await dispatch<{ recycle: string }>("confirm_close", { action: "wait" });
-                    setRunNotice(result.recycle);
+                    setRunNotice(translateBackendText(locale, result.recycle));
                     await loadRunCenter();
-                  })}>等待完成</button>
+                  })}>{t.runWaitBtn}</button>
                   <button className="btn-danger" disabled={busy} onClick={() => run(async () => {
                     const result = await dispatch<{ recycle: string }>("confirm_close", { action: "cancel" });
-                    setRunNotice(result.recycle);
+                    setRunNotice(translateBackendText(locale, result.recycle));
                     await loadRunCenter();
-                  })}>取消任务</button>
+                  })}>{t.runCancelTaskBtn}</button>
                 </div>
               ) : null}
               <div className="actions">
                 <button disabled={busy} onClick={() => run(async () => {
                   await dispatch("check_run_adapters", {});
-                  setRunNotice("两侧指纹可复用");
+                  setRunNotice(t.runFpReusableNotice);
                   await loadRunCenter();
-                })}>核对指纹</button>
+                })}>{t.runCheckFpBtn}</button>
                 <button disabled={busy || readonly} onClick={() => run(async () => {
                   const report = await dispatch<{ stable: boolean; reset_declared: boolean }>("start_self_check", { side: "left" });
-                  setSelfCheck(`左侧自检 ${report.stable ? "稳定" : "不稳定"} · ${report.reset_declared ? "已声明重置" : "未声明重置"}`);
-                })}>自检左侧</button>
+                  setSelfCheck(t.runSelfCheckResult(t.sideLeft, report.stable, report.reset_declared));
+                })}>{t.runSelfCheckLeftBtn}</button>
                 <button disabled={busy || readonly} onClick={() => run(async () => {
                   const report = await dispatch<{ stable: boolean; reset_declared: boolean }>("start_self_check", { side: "right" });
-                  setSelfCheck(`右侧自检 ${report.stable ? "稳定" : "不稳定"} · ${report.reset_declared ? "已声明重置" : "未声明重置"}`);
-                })}>自检右侧</button>
+                  setSelfCheck(t.runSelfCheckResult(t.sideRight, report.stable, report.reset_declared));
+                })}>{t.runSelfCheckRightBtn}</button>
                 <button className="btn-primary" disabled={busy || readonly} onClick={() => run(async () => {
                   const started = await dispatch<{ run_id: string }>("start_dual_run", {});
                   const feed = new RunFeed(started.run_id, () => undefined, error => {
-                    throw error instanceof Error ? error : new Error("运行进度中断");
+                    throw error instanceof Error ? error : new Error(t.runInterruptedErr);
                   });
                   await feed.subscribe();
                   for (let i = 0; i < 400 && feed.exitCode === undefined; i++) {
@@ -1411,26 +1585,28 @@ export function App() {
                   }
                   feed.close();
                   const next = await loadRunCenter();
-                  setRunNotice(next.hide_fake_diffs ? "单侧失败，未展示假差异" : "运行结束");
-                })}>开始运行</button>
+                  setRunNotice(next.hide_fake_diffs ? t.runOneSideFailedNotice : t.runFinishedNotice);
+                })}>{t.runStartBtn}</button>
                 <button className="btn-danger" disabled={busy} onClick={() => run(async () => {
                   const result = await dispatch<{ recycle: string }>("cancel_compare", {});
-                  setRunNotice(result.recycle);
+                  setRunNotice(translateBackendText(locale, result.recycle));
                   await loadRunCenter();
-                })}>取消运行</button>
+                })}>{t.runCancelBtn}</button>
                 <button disabled={busy} onClick={() => run(async () => {
                   const result = await dispatch<{ hint: string }>("switch_offline", {});
-                  setRunNotice(result.hint);
-                })}>改走离线</button>
+                  setRunNotice(translateBackendText(locale, result.hint));
+                })}>{t.runSwitchOfflineBtn}</button>
                 <button disabled={busy} onClick={() => run(async () => {
                   const result = await dispatch<{ allow: boolean; prompt?: string; recycle?: string }>("prepare_close", {});
-                  setRunNotice(result.allow ? (result.recycle ?? "可以关闭窗口") : (result.prompt ?? "活动任务尚未结束"));
+                  setRunNotice(result.allow
+                    ? (translateBackendText(locale, result.recycle) || t.runCanCloseFallback)
+                    : (translateBackendText(locale, result.prompt) || t.runStillActiveFallback));
                   await loadRunCenter();
-                })}>尝试关闭</button>
+                })}>{t.runTryCloseBtn}</button>
                 {center.run?.show_diffs ? (
                   <button className="btn-primary" disabled={busy} onClick={() => run(async () => {
                     await loadDiffPage(0, [null], "", "", "");
-                  })}><IconDiff size={14} />打开差异工作台</button>
+                  })}><IconDiff size={14} />{t.runOpenDiffBtn}</button>
                 ) : null}
               </div>
               {runNotice ? <p role="note">{runNotice}</p> : null}
@@ -1438,13 +1614,13 @@ export function App() {
           ) : null}
 
           {diffOpen && diffPage ? (
-            <section id="panel-diff" className="panel diff-workbench" aria-label="差异工作台">
+            <section id="panel-diff" className="panel diff-workbench" aria-label={t.diffTitle}>
               <div className="panel-head">
                 <div className="panel-title">
                   <IconDiff size={17} />
-                  <h2>差异工作台</h2>
+                  <h2>{t.diffTitle}</h2>
                 </div>
-                <span className="panel-hint">跨页组合目标选择、来源证据与等宽货号复制</span>
+                <span className="panel-hint">{t.diffHint}</span>
               </div>
               <form className="filters" onSubmit={event => {
                 event.preventDefault();
@@ -1453,27 +1629,27 @@ export function App() {
                 });
               }}>
                 <label>
-                  类别
+                  {t.diffKindLabel}
                   <select value={diffKind} onChange={event => setDiffKind(event.target.value)}>
-                    <option value="">全部</option>
-                    <option value="missing">缺失</option>
-                    <option value="added">新增</option>
-                    <option value="modified">修改</option>
-                    <option value="ambiguous_group">歧义组</option>
+                    <option value="">{t.diffKindAll}</option>
+                    <option value="missing">{t.diffKindMissing}</option>
+                    <option value="added">{t.diffKindAdded}</option>
+                    <option value="modified">{t.diffKindModified}</option>
+                    <option value="ambiguous_group">{t.diffKindAmbiguous}</option>
                   </select>
                 </label>
                 <label>
-                  键
+                  {t.diffKeyLabel}
                   <input value={diffKey} onChange={event => setDiffKey(event.target.value)} />
                 </label>
                 <label>
-                  字段
+                  {t.diffFieldLabel}
                   <input value={diffField} onChange={event => setDiffField(event.target.value)} />
                 </label>
-                <button disabled={busy} type="submit">筛选差异</button>
+                <button disabled={busy} type="submit">{t.diffFilterBtn}</button>
               </form>
               <p className="diff-summary-line">
-                已选 {diffPage.selected_count} 项 · 隐藏 {diffPage.hidden_count} 项 · 匹配 {diffPage.total_matched} 项
+                {t.diffSummaryLine(diffPage.selected_count, diffPage.hidden_count, diffPage.total_matched)}
               </p>
               <div
                 className="diff-viewport"
@@ -1502,10 +1678,10 @@ export function App() {
                             });
                           }}
                         />
-                        <span className={`kind-chip ${item.kind}`}>{item.kind_label}</span>
+                        <span className={`kind-chip ${item.kind}`}>{translateBackendText(locale, item.kind_label)}</span>
                         <code className="sku-token">{item.key}</code>
                         {item.field ? <span>· {item.field}</span> : null}
-                        <span>· 左 {item.left_label} · 右 {item.right_label}</span>
+                        <span>{t.diffLeftRight(translateBackendText(locale, item.left_label), translateBackendText(locale, item.right_label))}</span>
                         <button
                           type="button"
                           className="copy-sku"
@@ -1514,10 +1690,10 @@ export function App() {
                             event.preventDefault();
                             event.stopPropagation();
                             void (navigator.clipboard?.writeText(item.key).catch(() => undefined) ?? Promise.resolve());
-                            setDiffNotice(`已复制货号 ${item.key}`);
+                            setDiffNotice(t.diffCopiedSkuNotice(item.key));
                           }}
                         >
-                          <IconCopy size={13} />复制货号
+                          <IconCopy size={13} />{t.diffCopySkuBtn}
                         </button>
                       </label>
                     );
@@ -1527,44 +1703,49 @@ export function App() {
               <div className="actions">
                 <button disabled={busy || diffPageIndex === 0} onClick={() => run(async () => {
                   await loadDiffPage(diffPageIndex - 1);
-                })}>上一页</button>
+                })}>{t.diffPrevPageBtn}</button>
                 <button disabled={busy || !diffPage.has_more} onClick={() => run(async () => {
                   const nextCursors = diffCursors.slice(0, diffPageIndex + 1);
                   nextCursors.push(diffPage.next_cursor ?? null);
                   await loadDiffPage(diffPageIndex + 1, nextCursors);
-                })}>下一页</button>
+                })}>{t.diffNextPageBtn}</button>
                 <button disabled={busy} onClick={() => run(async () => {
                   const preview = await dispatch<{ preview: string }>("preview_diff_target", {});
                   setDiffPreview(preview.preview);
-                })}>预览目标</button>
+                })}>{t.diffPreviewTargetBtn}</button>
                 <button disabled={busy} onClick={() => run(async () => {
                   const first = diffPage.items.find(item => item.selected) ?? diffPage.items[0];
-                  if (!first) throw new Error("没有可查看的差异");
+                  if (!first) throw new Error(t.diffNoDiffToInspect);
                   const evidence = await dispatch<DiffEvidence>("load_diff_evidence", { diff_id: first.diff_id });
-                  setDiffEvidence(`左 ${evidence.left.label} · ${evidence.left.reason}；右 ${evidence.right.label} · ${evidence.right.reason}`);
-                })}>查看证据</button>
+                  setDiffEvidence(t.diffEvidenceLine(
+                    translateBackendText(locale, evidence.left.label),
+                    evidence.left.reason,
+                    translateBackendText(locale, evidence.right.label),
+                    evidence.right.reason,
+                  ));
+                })}>{t.diffViewEvidenceBtn}</button>
                 <button className="btn-primary" disabled={busy} onClick={() => run(async () => {
                   const result = await dispatch<{ reason: string }>("start_replay", {});
                   setDiffNotice(result.reason);
-                })}>启动重放</button>
+                })}>{t.diffStartReplayBtn}</button>
               </div>
               {diffPage.replay_allowed && !diffPage.snapshot_blocks_replay ? (
                 <div className="filters reduce-budget-bar">
                   <label>
-                    候选预算
+                    {t.diffMaxCandidatesLabel}
                     <input
                       value={reduceMaxCandidates}
                       onChange={event => setReduceMaxCandidates(event.target.value)}
                     />
                   </label>
                   <label>
-                    时间预算(ms)
+                    {t.diffBudgetMsLabel}
                     <input
                       value={reduceBudgetMs}
                       onChange={event => setReduceBudgetMs(event.target.value)}
                     />
                   </label>
-                  <button className="btn-primary" disabled={busy || readonly} onClick={() => run(startReduceRun)}>开始约简</button>
+                  <button className="btn-primary" disabled={busy || readonly} onClick={() => run(startReduceRun)}>{t.diffStartReduceBtn}</button>
                 </div>
               ) : null}
               {diffPreview ? <p className="diff-preview">{diffPreview}</p> : null}
@@ -1574,95 +1755,113 @@ export function App() {
           ) : null}
 
           {reduceRunsOpen ? (
-            <section id="panel-reduce-history" className="panel reduce-history" aria-label="约简历史">
+            <section id="panel-reduce-history" className="panel reduce-history" aria-label={t.reduceHistoryAria}>
               <div className="panel-head">
                 <div className="panel-title">
                   <IconHistory size={17} />
-                  <h2>约简历史与中断恢复</h2>
+                  <h2>{t.reduceHistoryTitle}</h2>
                 </div>
-                <span className="panel-hint">只读回看持久检查点与未确认项</span>
+                <span className="panel-hint">{t.reduceHistoryHint}</span>
               </div>
               {reduceRuns.length ? (
                 <ul>
                   {reduceRuns.map(item => (
                     <li key={item.run_id}>
-                      <span>{item.run_id} · {item.status_label} · 最佳 {item.best_rows_count}/{item.original_rows} 行 · 判定 {item.judgments} 次</span>
+                      <span>{t.reduceHistoryItem(item.run_id, translateBackendText(locale, item.status_label), item.best_rows_count, item.original_rows, item.judgments)}</span>
                       <button
                         disabled={busy}
                         onClick={() => run(async () => { await reopenReduceRun(item.run_id); })}
                       >
-                        重开回看
+                        {t.reduceReopenBtn}
                       </button>
                     </li>
                   ))}
                 </ul>
               ) : (
-                <p>尚无历史约简记录</p>
+                <p>{t.reduceHistoryEmpty}</p>
               )}
             </section>
           ) : null}
 
           {reduceOpen && reduceState ? (
-            <section id="panel-reduce" className="panel reduce-progress" aria-label="约简进度">
+            <section id="panel-reduce" className="panel reduce-progress" aria-label={t.reduceAria}>
               <div className="panel-head">
                 <div className="panel-title">
                   <IconReduce size={17} />
-                  <h2>约简进度与候选明细</h2>
+                  <h2>{t.reduceTitle}</h2>
                 </div>
-                <span className="panel-hint">按判定序号追踪最佳行数，不虚构完成比例</span>
+                <span className="panel-hint">{t.reduceHint}</span>
               </div>
               <p className="reduce-status">
-                状态 {reduceState.status_label} · {reduceState.verified_label} · {reduceState.can_continue ? "可继续" : "不可继续"}
-                {reduceState.parent_immutable ? " · 父运行只读保护" : ""}
-                {reduceState.recovered_from_disk ? " · 已从持久记录恢复" : ""}
+                {t.reduceStatusLine(
+                  translateBackendText(locale, reduceState.status_label),
+                  translateBackendText(locale, reduceState.verified_label),
+                  reduceState.can_continue,
+                  Boolean(reduceState.parent_immutable),
+                  Boolean(reduceState.recovered_from_disk),
+                )}
               </p>
               {reduceState.unverified_items?.length ? (
-                <ul className="reduce-unverified" aria-label="未确认项">
+                <ul className="reduce-unverified" aria-label={t.reduceUnverifiedAria}>
                   {reduceState.unverified_items.map(item => (
-                    <li key={item}>未确认项：{item}</li>
+                    <li key={item}>{t.reduceUnverifiedPrefix}{item}</li>
                   ))}
                 </ul>
               ) : null}
               <div className="metric-strip">
                 <div className="metric-box">
-                  <span className="metric-label">原始行数</span>
+                  <span className="metric-label">{t.metricOriginalRows}</span>
                   <span className="metric-value">{reduceState.original_rows}</span>
                 </div>
                 <div className="metric-box">
-                  <span className="metric-label">当前最佳保留</span>
+                  <span className="metric-label">{t.metricBestRows}</span>
                   <span className="metric-value">{reduceState.best_rows_count}</span>
                 </div>
                 <div className="metric-box">
-                  <span className="metric-label">已判定候选</span>
+                  <span className="metric-label">{t.metricJudgments}</span>
                   <span className="metric-value">{reduceState.judgments}</span>
                 </div>
                 <div className="metric-box">
-                  <span className="metric-label">未知次数</span>
+                  <span className="metric-label">{t.metricUnknowns}</span>
                   <span className="metric-value">{reduceState.unknowns}</span>
                 </div>
               </div>
               <p className="reduce-counts">
-                原始 {reduceState.original_rows} 行 · 最佳 {reduceState.best_rows_count} 行 · 判定 {reduceState.judgments} 次 · 命中 {reduceState.hits} · 未命中 {reduceState.misses} · 未知 {reduceState.unknowns}
+                {t.reduceCountsLine(reduceState.original_rows, reduceState.best_rows_count, reduceState.judgments, reduceState.hits, reduceState.misses, reduceState.unknowns)}
               </p>
               <p className="reduce-budget">
-                已用预算 候选 {reduceState.used_candidates} / {reduceState.max_candidates}（剩余 {reduceState.remaining_candidates}） · 时间 {reduceState.elapsed_ms} / {reduceState.total_budget_ms} ms（剩余 {reduceState.remaining_ms} ms） · 缓存命中 {reduceState.cache_hits} · 进程启动 {reduceState.process_launches}
+                {t.reduceBudgetLine(
+                  reduceState.used_candidates,
+                  reduceState.max_candidates,
+                  reduceState.remaining_candidates,
+                  reduceState.elapsed_ms,
+                  reduceState.total_budget_ms,
+                  reduceState.remaining_ms,
+                  reduceState.cache_hits,
+                  reduceState.process_launches,
+                )}
               </p>
               <p className="reduce-timings">
-                耗时来源 · 试验 {reduceState.timings_ms.trial_ms} ms · 缓存 {reduceState.timings_ms.cache_ms} ms · 复验 {reduceState.timings_ms.verify_ms} ms · 清理 {reduceState.timings_ms.cleanup_ms} ms
+                {t.reduceTimingsLine(
+                  reduceState.timings_ms.trial_ms,
+                  reduceState.timings_ms.cache_ms,
+                  reduceState.timings_ms.verify_ms,
+                  reduceState.timings_ms.cleanup_ms,
+                )}
               </p>
-              <p className="reduce-recycle">回收 {reduceState.recycle_status}</p>
+              <p className="reduce-recycle">{t.reduceRecycleLine(translateBackendText(locale, reduceState.recycle_status))}</p>
               <div className="reduce-curve">
-                <h3>最佳行数变化曲线（横轴：判定序号 · 纵轴：最佳保留行数）</h3>
+                <h3>{t.reduceCurveTitle}</h3>
                 {(() => {
                   const coords = buildCurveCoordinates(reduceState.curve, reduceState.original_rows, 760, 176, 42);
-                  if (!coords.length) return <p>尚无候选判定点</p>;
+                  if (!coords.length) return <p>{t.reduceCurveEmpty}</p>;
                   const polyline = coords.map(item => `${item.x},${item.y}`).join(" ");
                   const areaPoints = `42,134 ${polyline} ${coords[coords.length - 1].x},134`;
                   return (
                     <>
                       <svg
                         role="img"
-                        aria-label="最佳行数曲线"
+                        aria-label={t.reduceCurveAria}
                         width="760"
                         height="176"
                         viewBox="0 0 760 176"
@@ -1691,7 +1890,7 @@ export function App() {
                         ))}
                       </svg>
                       <p className="curve-summary">
-                        {reduceState.curve.map(point => `#${point.judgment_index}:${point.best_rows}行`).join(" → ")}
+                        {reduceState.curve.map(point => t.reduceCurvePoint(point.judgment_index, point.best_rows)).join(" → ")}
                       </p>
                     </>
                   );
@@ -1699,15 +1898,15 @@ export function App() {
               </div>
               <div className="filters reduce-candidate-filters">
                 <label>
-                  候选筛选
+                  {t.reduceFilterLabel}
                   <select
                     value={reduceFilter}
                     onChange={event => setReduceFilter(event.target.value as VerdictFilter)}
                   >
-                    <option value="all">全部</option>
-                    <option value="hit">命中</option>
-                    <option value="miss">未命中</option>
-                    <option value="unknown">未知</option>
+                    <option value="all">{t.reduceFilterAll}</option>
+                    <option value="hit">{t.reduceFilterHit}</option>
+                    <option value="miss">{t.reduceFilterMiss}</option>
+                    <option value="unknown">{t.reduceFilterUnknown}</option>
                   </select>
                 </label>
                 <button
@@ -1717,11 +1916,11 @@ export function App() {
                     const res = await dispatch<{ recycle_status: string }>("cancel_reduce", {
                       run_id: reduceState.run_id,
                     });
-                    setReduceNotice(res.recycle_status);
+                    setReduceNotice(translateBackendText(locale, res.recycle_status));
                     await loadReduceProgress(reduceState.run_id);
                   })}
                 >
-                  取消约简
+                  {t.reduceCancelBtn}
                 </button>
                 <button
                   disabled={busy}
@@ -1729,7 +1928,7 @@ export function App() {
                     await loadReduceProgress(reduceState.run_id);
                   })}
                 >
-                  刷新约简进度
+                  {t.reduceRefreshBtn}
                 </button>
                 <button
                   disabled={busy}
@@ -1737,7 +1936,7 @@ export function App() {
                     setReduceOpen(false);
                   }}
                 >
-                  离开约简视图
+                  {t.reduceLeaveBtn}
                 </button>
                 {reduceState.can_continue && !readonly && (reduceState.terminal || reduceState.status === "interrupted" || reduceState.status === "cancelled") ? (
                   <button
@@ -1751,13 +1950,11 @@ export function App() {
                       }>("resume_reduce_from_checkpoint", {
                         parent_reduce_run_id: reduceState.run_id,
                       });
-                      setReduceNotice(
-                        `已建立恢复子任务 ${child.child_run_id}（保留 ${child.best_rows_count} 行 · 父运行未改）`,
-                      );
+                      setReduceNotice(t.reduceResumedNotice(child.child_run_id, child.best_rows_count));
                       await loadReduceRuns();
                     })}
                   >
-                    从检查点恢复子任务
+                    {t.reduceResumeBtn}
                   </button>
                 ) : null}
                 {reduceState.sample_artifact_id ? (
@@ -1775,7 +1972,7 @@ export function App() {
                       setReduceSample(sample);
                     })}
                   >
-                    查看已登记样本
+                    {t.reduceOpenSampleBtn}
                   </button>
                 ) : null}
               </div>
@@ -1786,13 +1983,20 @@ export function App() {
                       type="button"
                       onClick={() => setExpandedSeq(current => (current === item.seq ? null : item.seq))}
                     >
-                      {`判定 #${item.judgment_index} · ${item.verdict_label} · 保留 ${item.row_count} 行 · 最佳 ${item.best_rows_after} 行 · ${item.from_cache ? "缓存" : "试验"} ${item.cost_ms} ms`}
+                      {t.reduceCandidateBtn(
+                        item.judgment_index,
+                        translateBackendText(locale, item.verdict_label),
+                        item.row_count,
+                        item.best_rows_after,
+                        item.from_cache,
+                        item.cost_ms,
+                      )}
                     </button>
                     {expandedSeq === item.seq ? (
                       <div className="candidate-detail">
-                        <p>删去区间：{item.removed_ranges.join("、")}</p>
-                        <p>判定依据：{item.reason}</p>
-                        <p>成本来源：{item.from_cache ? "缓存复用" : "双版本试验"} · {item.cost_ms} ms</p>
+                        <p>{t.reduceRemovedRanges(item.removed_ranges.map(r => translateBackendText(locale, r)).join(locale === "zh-CN" ? "、" : ", "))}</p>
+                        <p>{t.reduceJudgeReason(item.reason)}</p>
+                        <p>{t.reduceCostSource(item.from_cache, item.cost_ms)}</p>
                       </div>
                     ) : null}
                   </li>
@@ -1800,7 +2004,7 @@ export function App() {
               </ul>
               {reduceSample ? (
                 <div className="reduce-sample">
-                  <p>样本 {reduceSample.file_name} · 数据 {reduceSample.data_row_count} 行 · 摘要 {reduceSample.digest}</p>
+                  <p>{t.reduceSampleLine(reduceSample.file_name, reduceSample.data_row_count, reduceSample.digest)}</p>
                   <pre>{reduceSample.preview_lines.join("\n")}</pre>
                 </div>
               ) : null}
@@ -1809,17 +2013,17 @@ export function App() {
           ) : null}
 
           {caseOpen && caseLib ? (
-            <section id="panel-case" className="panel case-library" aria-label="案例库与修复对照">
+            <section id="panel-case" className="panel case-library" aria-label={t.caseTitle}>
               <div className="panel-head">
                 <div className="panel-title">
                   <IconCase size={17} />
-                  <h2>案例库与修复对照</h2>
+                  <h2>{t.caseTitle}</h2>
                 </div>
-                <span className="panel-hint">区分精简快速验证与全量原表回归，绝不混淆结论</span>
+                <span className="panel-hint">{t.caseHint}</span>
               </div>
               <div className="filters">
                 <label>
-                  案例标识
+                  {t.caseIdLabel}
                   <input
                     value={caseIdInput}
                     onChange={event => setCaseIdInput(event.target.value)}
@@ -1833,17 +2037,17 @@ export function App() {
                       case_id: caseIdInput.trim() || "s1_case",
                     });
                     setSelectedCaseId(saved.case_id);
-                    setCaseNotice(`已保存已复验案例 ${saved.case_id}（正向预期 ${saved.positive_count} 项，缺陷版反证通过）`);
+                    setCaseNotice(t.caseSavedNotice(saved.case_id, saved.positive_count));
                     await loadCaseLibrary();
                   })}
                 >
-                  保存已复验案例
+                  {t.caseSaveBtn}
                 </button>
               </div>
               <div className="case-original-bar">
                 {caseLib.original_available ? (
                   <>
-                    <p>原件已绑定：<code className="sku-token">{caseLib.original_name}</code> · {caseLib.original_digest}</p>
+                    <p>{t.caseOriginalBound}<code className="sku-token">{caseLib.original_name}</code> · {caseLib.original_digest}</p>
                     <div className="actions">
                       <button
                         disabled={busy}
@@ -1853,24 +2057,24 @@ export function App() {
                           await loadCaseLibrary();
                         })}
                       >
-                        模拟原件缺失
+                        {t.caseSimulateMissingBtn}
                       </button>
                       <button
                         disabled={busy}
                         onClick={() => run(async () => {
                           const picked = await dispatch<{ artifact_id: string; file_name: string }>("pick_input", {});
                           await dispatch("bind_case_original", { action: "artifact", artifact_id: picked.artifact_id });
-                          setCaseNotice(`已重新绑定原件 ${picked.file_name}`);
+                          setCaseNotice(t.caseReboundOriginalNotice(picked.file_name));
                           await loadCaseLibrary();
                         })}
                       >
-                        重选原件
+                        {t.caseRepickOriginalBtn}
                       </button>
                     </div>
                   </>
                 ) : (
                   <>
-                    <p className="case-missing-hint">{caseLib.missing_original_hint ?? "原件缺失，请重新绑定原件；当前仍可执行快速验证"}</p>
+                    <p className="case-missing-hint">{caseLib.missing_original_hint ?? t.caseMissingDefaultHint}</p>
                     <div className="actions">
                       {caseLib.has_trial_original_backup ? (
                         <button
@@ -1878,11 +2082,11 @@ export function App() {
                           disabled={busy}
                           onClick={() => run(async () => {
                             const res = await dispatch<{ original_name: string }>("bind_case_original", { action: "restore_trial" });
-                            setCaseNotice(`已重新绑定原件 ${res.original_name}`);
+                            setCaseNotice(t.caseReboundOriginalNotice(res.original_name));
                             await loadCaseLibrary();
                           })}
                         >
-                          重新绑定原件
+                          {t.caseRebindOriginalBtn}
                         </button>
                       ) : null}
                       <button
@@ -1890,11 +2094,11 @@ export function App() {
                         onClick={() => run(async () => {
                           const picked = await dispatch<{ artifact_id: string; file_name: string }>("pick_input", {});
                           await dispatch("bind_case_original", { action: "artifact", artifact_id: picked.artifact_id });
-                          setCaseNotice(`已重新绑定原件 ${picked.file_name}`);
+                          setCaseNotice(t.caseReboundOriginalNotice(picked.file_name));
                           await loadCaseLibrary();
                         })}
                       >
-                        选择本地原件
+                        {t.casePickLocalOriginalBtn}
                       </button>
                     </div>
                   </>
@@ -1903,7 +2107,7 @@ export function App() {
               {caseLib.cases.length ? (
                 <div className="filters case-verify-bar">
                   <label>
-                    已发布案例
+                    {t.casePublishedLabel}
                     <select
                       value={selectedCaseId || caseLib.cases[0].case_id}
                       onChange={event => setSelectedCaseId(event.target.value)}
@@ -1911,14 +2115,14 @@ export function App() {
                       {caseLib.cases.map(item => (
                         <option key={item.case_id} value={item.case_id}>
                           {item.valid
-                            ? `${item.case_id}（正向 ${item.positive_count} · 禁复发 ${item.forbidden_count}）`
-                            : `${item.case_id}（校验失败）`}
+                            ? t.caseOptionValid(item.case_id, item.positive_count, item.forbidden_count)
+                            : t.caseOptionInvalid(item.case_id)}
                         </option>
                       ))}
                     </select>
                   </label>
                   <label>
-                    候选版本 C
+                    {t.caseCandidateLabel}
                     <select
                       value={selectedCandidate}
                       onChange={event => setSelectedCandidate(event.target.value)}
@@ -1938,10 +2142,10 @@ export function App() {
                         mode: "quick",
                       });
                       setVerifyResult(result);
-                      setCaseNotice(`精简验证完成：${result.combined_label}`);
+                      setCaseNotice(t.caseQuickVerifyNotice(translateBackendText(locale, result.combined_label)));
                     })}
                   >
-                    精简快速验证
+                    {t.caseQuickVerifyBtn}
                   </button>
                   <button
                     className="btn-primary"
@@ -1954,31 +2158,41 @@ export function App() {
                         mode: "full",
                       });
                       setVerifyResult(result);
-                      setCaseNotice(`修复对照完成：${result.combined_label}`);
+                      setCaseNotice(t.caseFullVerifyNotice(translateBackendText(locale, result.combined_label)));
                     })}
                   >
-                    完整修复验证
+                    {t.caseFullVerifyBtn}
                   </button>
                 </div>
               ) : (
-                <p>尚无已保存的正式案例，请先点击“保存已复验案例”</p>
+                <p>{t.caseEmpty}</p>
               )}
               {verifyResult ? (
                 <div className="case-verify-result">
                   <p className="verify-combined">
-                    综合结论：{verifyResult.combined_label} · 候选 {verifyResult.candidate_label}
+                    {t.caseVerifyCombined(translateBackendText(locale, verifyResult.combined_label), verifyResult.candidate_label)}
                   </p>
                   <p className="verify-quick">
-                    精简样本：{verifyResult.quick_label} · 正向预期 {verifyResult.quick_positives_passed ? "通过" : "失败"} · 额外变化 {verifyResult.quick_extra_changes} · 规则失败 {verifyResult.quick_rule_failures}
+                    {t.caseVerifyQuick(
+                      translateBackendText(locale, verifyResult.quick_label),
+                      verifyResult.quick_positives_passed,
+                      verifyResult.quick_extra_changes,
+                      verifyResult.quick_rule_failures,
+                    )}
                   </p>
                   <p className="verify-full">
-                    全量原表：{verifyResult.full_label} · 全量已执行 {verifyResult.full_scope_executed ? "是" : "否"} · 额外变化 {verifyResult.full_extra_changes} · 规则失败 {verifyResult.full_rule_failures}
+                    {t.caseVerifyFull(
+                      translateBackendText(locale, verifyResult.full_label),
+                      verifyResult.full_scope_executed,
+                      verifyResult.full_extra_changes,
+                      verifyResult.full_rule_failures,
+                    )}
                   </p>
                   {verifyResult.missing_original_hint ? (
                     <p className="case-missing-hint">{verifyResult.missing_original_hint}</p>
                   ) : null}
                   <div className="verify-other-diffs">
-                    <p>其他差异：{verifyResult.other_diff_keys.length ? `${verifyResult.other_diff_keys.length} 项` : "无其他差异"}</p>
+                    <p>{t.caseVerifyOtherDiffs(verifyResult.other_diff_keys.length)}</p>
                     {verifyResult.other_diff_keys.length ? (
                       <ul>
                         {verifyResult.other_diff_keys.map(key => (
@@ -1994,18 +2208,18 @@ export function App() {
           ) : null}
 
           {reportOpen && reportCenter ? (
-            <section id="panel-report" className="panel report-center" aria-label="历史报告与导出确认">
+            <section id="panel-report" className="panel report-center" aria-label={t.reportTitle}>
               <div className="panel-head">
                 <div className="panel-title">
                   <IconReport size={17} />
-                  <h2>历史报告与导出确认</h2>
+                  <h2>{t.reportTitle}</h2>
                 </div>
-                <span className="panel-hint">默认遮盖敏感业务键与原值，离线 HTML / JSON 防覆盖导出</span>
+                <span className="panel-hint">{t.reportHint}</span>
               </div>
               {reportCenter.runs.length ? (
                 <div className="filters">
                   <label>
-                    历史运行
+                    {t.reportRunLabel}
                     <select
                       value={reportCenter.selected_run_id ?? reportCenter.runs[0].run_id}
                       onChange={event => {
@@ -2015,29 +2229,35 @@ export function App() {
                     >
                       {reportCenter.runs.map(item => (
                         <option key={item.run_id} value={item.run_id}>
-                          {item.run_id} · {item.baseline_label}/{item.candidate_label} · {item.replay_label}
+                          {item.run_id} · {translateBackendText(locale, item.baseline_label)}/{translateBackendText(locale, item.candidate_label)} · {translateBackendText(locale, item.replay_label)}
                         </option>
                       ))}
                     </select>
                   </label>
                 </div>
               ) : (
-                <p>尚无已完成的可导出运行</p>
+                <p>{t.reportNoRuns}</p>
               )}
               {reportCenter.detail ? (
                 <>
                   <p className="report-scope">
-                    报告范围：{reportCenter.detail.mode} · 状态 {reportCenter.detail.status} · 结论 {reportCenter.detail.outcome} · 差异 {reportCenter.detail.total_diff_items} 项（预览 {reportCenter.detail.shown_diff_items} 项）
+                    {t.reportScopeLine(
+                      reportCenter.detail.mode,
+                      reportCenter.detail.status,
+                      reportCenter.detail.outcome,
+                      reportCenter.detail.total_diff_items,
+                      reportCenter.detail.shown_diff_items,
+                    )}
                   </p>
-                  <p className="report-replay">复跑状态：{reportCenter.detail.replay_label}</p>
+                  <p className="report-replay">{t.reportReplayLine(translateBackendText(locale, reportCenter.detail.replay_label))}</p>
                   <p className="report-sensitive-warning">{reportCenter.detail.sensitive_attachment_warning}</p>
-                  <ul className="report-masked" aria-label="默认遮盖项">
+                  <ul className="report-masked" aria-label={t.reportMaskedAria}>
                     {reportCenter.detail.masked_items.map(item => (
-                      <li key={item}>默认遮盖：{item}</li>
+                      <li key={item}>{t.reportMaskedPrefix}{item}</li>
                     ))}
                   </ul>
                   {reportCenter.detail.missing_artifacts.length ? (
-                    <ul className="report-missing" aria-label="缺失制品定位">
+                    <ul className="report-missing" aria-label={t.reportMissingAria}>
                       {reportCenter.detail.missing_artifacts.map(item => (
                         <li key={`${item.kind}-${item.id}`}>{item.label} · {item.detail}</li>
                       ))}
@@ -2045,7 +2265,7 @@ export function App() {
                   ) : null}
                   <div className="filters report-export-bar">
                     <label>
-                      导出目录槽位
+                      {t.reportSlotLabel}
                       <input
                         value={reportSlot}
                         onChange={event => {
@@ -2055,7 +2275,7 @@ export function App() {
                       />
                     </label>
                     <label>
-                      文件名
+                      {t.reportStemLabel}
                       <input
                         value={reportStem}
                         onChange={event => setReportStem(event.target.value)}
@@ -2066,10 +2286,10 @@ export function App() {
                       onClick={() => run(async () => {
                         const dir = await dispatch<{ dir_id: string; dir_name: string }>("pick_project_dir", {});
                         setReportDir(dir);
-                        setReportNotice(`已选择外部导出目录 ${dir.dir_name}`);
+                        setReportNotice(t.reportPickedDirNotice(dir.dir_name));
                       })}
                     >
-                      选择导出目录
+                      {t.reportPickDirBtn}
                     </button>
                   </div>
                   <div className="filters">
@@ -2082,7 +2302,7 @@ export function App() {
                           if (!event.target.checked) setConfirmSensitive(false);
                         }}
                       />
-                      包含字段原值（默认关闭）
+                      {t.reportIncludeRawLabel}
                     </label>
                     {includeRaw ? (
                       <label>
@@ -2091,7 +2311,7 @@ export function App() {
                           checked={confirmSensitive}
                           onChange={event => setConfirmSensitive(event.target.checked)}
                         />
-                        已确认敏感数据风险
+                        {t.reportConfirmSensitiveLabel}
                       </label>
                     ) : null}
                   </div>
@@ -2114,13 +2334,11 @@ export function App() {
                           include_raw_values: includeRaw,
                           confirm_sensitive: confirmSensitive,
                         });
-                        setReportNotice(
-                          `已导出离线报告 ${res.dir_label}/${res.file_stem}（${res.masking_applied ? "默认遮盖，不含原附件与原值" : "含显式确认原值"}）`,
-                        );
+                        setReportNotice(t.reportExportedNotice(res.dir_label, res.file_stem, res.masking_applied));
                         await loadReportCenter(reportCenter.detail!.run_id);
                       })}
                     >
-                      导出离线报告
+                      {t.reportExportBtn}
                     </button>
                     {reportCenter.trial && !reportCenter.detail.has_missing_artifacts ? (
                       <button
@@ -2130,22 +2348,22 @@ export function App() {
                             run_id: reportCenter.detail!.run_id,
                             target: "diffs",
                           });
-                          setReportNotice("已模拟差异制品缺失");
+                          setReportNotice(t.reportSimMissingNotice);
                           await loadReportCenter(reportCenter.detail!.run_id);
                         })}
                       >
-                        模拟差异制品缺失
+                        {t.reportSimMissingBtn}
                       </button>
                     ) : null}
                   </div>
                 </>
               ) : null}
               {reportCenter.exported_reports.length ? (
-                <ul className="exported-reports" aria-label="已导出报告">
+                <ul className="exported-reports" aria-label={t.reportExportedListAria}>
                   {reportCenter.exported_reports.map(item => (
                     <li key={item.report_id}>
                       <span>
-                        {item.dir_label}/{item.file_stem} · {item.masking_applied ? "默认脱敏" : "含原值"} · HTML {item.has_html ? "就绪" : "缺失"} · JSON {item.has_json ? "就绪" : "缺失"}
+                        {t.reportExportedItem(item.dir_label, item.file_stem, item.masking_applied, item.has_html, item.has_json)}
                       </span>
                       <button
                         disabled={busy}
@@ -2156,7 +2374,7 @@ export function App() {
                           setLocalSummary(summary);
                         })}
                       >
-                        打开本地摘要
+                        {t.reportOpenSummaryBtn}
                       </button>
                     </li>
                   ))}
@@ -2165,9 +2383,15 @@ export function App() {
               {localSummary ? (
                 <div className="local-report-summary">
                   <p>
-                    本地摘要：{localSummary.dir_label}/{localSummary.file_stem} · 运行 {localSummary.run_id} · {localSummary.masking_applied ? "已默认遮盖" : "含原值"} · HTML {localSummary.html_readable ? "可读" : "不可读"}
+                    {t.reportLocalSummaryLine(
+                      localSummary.dir_label,
+                      localSummary.file_stem,
+                      localSummary.run_id,
+                      localSummary.masking_applied,
+                      localSummary.html_readable,
+                    )}
                   </p>
-                  <p>差异总数 {localSummary.total_diff_items} 项 · JSON 摘要 {localSummary.json_digest}</p>
+                  <p>{t.reportLocalSummaryDigest(localSummary.total_diff_items, localSummary.json_digest)}</p>
                 </div>
               ) : null}
               {reportNotice ? <p role="note">{reportNotice}</p> : null}
@@ -2175,16 +2399,18 @@ export function App() {
           ) : null}
 
           {sanitizeOpen && sanitizeCenter ? (
-            <section id="panel-sanitize" className="panel sanitize-center" aria-label="脱敏副本与分享增强">
+            <section id="panel-sanitize" className="panel sanitize-center" aria-label={t.sanitizeAria}>
               <div className="panel-head">
                 <div className="panel-title">
                   <IconShield size={17} />
-                  <h2>脱敏副本预览与独立导出（M4 可选扩展）</h2>
+                  <h2>{t.sanitizeTitle}</h2>
                 </div>
-                <span className="panel-hint">禁止自动外发 · 不宣称完全匿名 · 两轮全新工作区独立复验</span>
+                <span className="panel-hint">{t.sanitizeHint}</span>
               </div>
               <p className="sanitize-disclaimer">
-                {sanitizeCenter.preview?.anonymization_disclaimer ?? "本工具默认不开启任何网络传输，禁止自动外发，且替换非关键列不能宣称已完全匿名。"}
+                {locale === "zh-CN"
+                  ? (sanitizeCenter.preview?.anonymization_disclaimer ?? t.sanitizeDefaultDisclaimer)
+                  : t.sanitizeDefaultDisclaimer}
               </p>
               <div className="filters">
                 <label>
@@ -2197,28 +2423,32 @@ export function App() {
                       void run(async () => {
                         const updated = await dispatch<SanitizeCenterData>("toggle_share_extension", { enabled });
                         setSanitizeCenter(updated);
-                        setSanitizeNotice(enabled ? "已启用 M4 样本脱敏替换扩展" : "已禁用分享增强扩展：将退化为不含样本的 V1 默认脱敏摘要");
+                        setSanitizeNotice(enabled ? t.sanitizeEnabledNotice : t.sanitizeDisabledNotice);
                       });
                     }}
                   />
-                  启用分享增强扩展（关闭后退化为 V1 普通无样本摘要）
+                  {t.sanitizeToggleLabel}
                 </label>
               </div>
               {!sanitizeCenter.ready ? (
-                <p role="note">{sanitizeCenter.reason ?? "请先冻结目标后再执行脱敏副本预览"}</p>
+                <p role="note">{sanitizeCenter.reason ?? t.sanitizeNotReadyFallback}</p>
               ) : sanitizeCenter.preview ? (
                 <>
                   <p>
-                    目标运行 <code className="sku-token">{sanitizeCenter.run_id}</code> · 样本 <code className="sku-token">{sanitizeCenter.sample_file_name}</code> · 可替换 {sanitizeCenter.preview.policy.replaceable_columns.length} 列 · 受保护 {sanitizeCenter.preview.policy.protected_columns.length} 列 · 未知 {sanitizeCenter.preview.policy.unknown_columns.length} 列
+                    {t.sanitizeTargetRun} <code className="sku-token">{sanitizeCenter.run_id}</code> · {t.sanitizeSampleLabel} <code className="sku-token">{sanitizeCenter.sample_file_name}</code> · {t.sanitizeSummaryLine(
+                      sanitizeCenter.preview.policy.replaceable_columns.length,
+                      sanitizeCenter.preview.policy.protected_columns.length,
+                      sanitizeCenter.preview.policy.unknown_columns.length,
+                    )}
                   </p>
-                  <ul className="sanitize-columns" aria-label="字段依赖保护清单">
+                  <ul className="sanitize-columns" aria-label={t.sanitizeColumnsAria}>
                     {sanitizeCenter.preview.policy.columns.map(col => {
                       const checked = sanitizeSelected.includes(col.input_column);
                       const clsLabel = col.classification === "replaceable"
-                        ? "可替换"
+                        ? t.sanitizeClsReplaceable
                         : col.classification === "protected"
-                          ? "受保护"
-                          : "未知列";
+                          ? t.sanitizeClsProtected
+                          : t.sanitizeClsUnknown;
                       return (
                         <li key={col.input_column} className={`col-${col.classification}`}>
                           <label>
@@ -2241,11 +2471,11 @@ export function App() {
                   </ul>
                   <div className="filters">
                     <label>
-                      导出槽位
+                      {t.sanitizeSlotLabel}
                       <input value={sanitizeSlot} onChange={e => setSanitizeSlot(e.target.value)} />
                     </label>
                     <label>
-                      文件前缀
+                      {t.sanitizeStemLabel}
                       <input value={sanitizeStem} onChange={e => setSanitizeStem(e.target.value)} />
                     </label>
                     <label>
@@ -2255,7 +2485,7 @@ export function App() {
                         disabled={busy || !sanitizeCenter.extension_enabled}
                         onChange={e => setSanitizeIncludeSample(e.target.checked)}
                       />
-                      附件范围：附带两轮复验通过的纯数据脱敏副本（默认仅摘要）
+                      {t.sanitizeIncludeSampleLabel}
                     </label>
                   </div>
                   <div className="actions">
@@ -2267,10 +2497,10 @@ export function App() {
                           { run_id: sanitizeCenter.run_id, columns: sanitizeSelected },
                         );
                         setSanitizePreview(res.preview.selection_preview ?? null);
-                        setSanitizeNotice(`已预演替换 ${sanitizeSelected.join(", ")}，请复核剩余敏感类别`);
+                        setSanitizeNotice(t.sanitizePreviewNotice(sanitizeSelected.join(", ")));
                       })}
                     >
-                      预演剩余敏感类别
+                      {t.sanitizePreviewBtn}
                     </button>
                     <button
                       className="btn-primary"
@@ -2287,10 +2517,13 @@ export function App() {
                           },
                         );
                         setSanitizeCenter(prev => prev ? { ...prev, exports: res.exports, extension_enabled: res.extension_enabled } : prev);
-                        setSanitizeNotice(`${res.export.copy_usability_label}（附件范围：${res.export.attachment_scope}）`);
+                        setSanitizeNotice(t.sanitizeExportNotice(
+                          translateBackendText(locale, res.export.copy_usability_label),
+                          translateBackendText(locale, res.export.attachment_scope),
+                        ));
                       })}
                     >
-                      复验并独立导出
+                      {t.sanitizeExportBtn}
                     </button>
                     <button
                       disabled={busy}
@@ -2305,16 +2538,16 @@ export function App() {
                         });
                       })}
                     >
-                      取消导出
+                      {t.sanitizeCancelBtn}
                     </button>
                   </div>
                   {sanitizePreview ? (
-                    <div className="sanitize-remaining" aria-label="剩余敏感类别预演">
-                      <p>{sanitizePreview.anonymization_disclaimer}</p>
+                    <div className="sanitize-remaining" aria-label={t.sanitizeRemainingAria}>
+                      <p>{locale === "zh-CN" ? sanitizePreview.anonymization_disclaimer : t.sanitizeDefaultDisclaimer}</p>
                       <ul>
                         {sanitizePreview.remaining_columns.map(item => (
                           <li key={item.input_column}>
-                            未替换列 {item.input_column} · {item.category_label} · {item.reason}
+                            {t.sanitizeRemainingItem(item.input_column, item.category_label, item.reason)}
                           </li>
                         ))}
                       </ul>
@@ -2323,10 +2556,15 @@ export function App() {
                 </>
               ) : null}
               {sanitizeCenter.exports.length ? (
-                <ul className="sanitize-exports" aria-label="脱敏导出记录">
+                <ul className="sanitize-exports" aria-label={t.sanitizeExportsAria}>
                   {sanitizeCenter.exports.map(item => (
                     <li key={item.export_id}>
-                      {item.export_id} · {item.copy_usability_label} · 范围 {item.attachment_scope} · 文件 {item.exported_files.map(f => f.file_name).join(", ")}
+                      {t.sanitizeExportItem(
+                        item.export_id,
+                        translateBackendText(locale, item.copy_usability_label),
+                        translateBackendText(locale, item.attachment_scope),
+                        item.exported_files.map(f => f.file_name).join(", "),
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -2336,6 +2574,7 @@ export function App() {
           ) : null}
         </div>
       </div>
+      {settingsModal}
     </main>
   );
 }

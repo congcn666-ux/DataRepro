@@ -28,7 +28,7 @@ English | [简体中文](README.zh-CN.md)
 | **Delta-Debugging Fault Reduction** | Freeze a conjunction of target differences and shrink the input via budgeted chunk reduction (`chunk`), rowwise search (`rowwise`), or affected-key prescreening with automatic full-table fallback (`prescreen_chunk`), followed by 1-minimal row recheck and two-round disk replay stability verification. |
 | **Portable Regression Case & Fix Verification** | Package verified minimal samples with positive expectations and forbidden regressions (relative paths & aliases only). Separately report **Quick Pass** (minimal sample) vs **Full Regression Pass** (full original input + new error detection). |
 | **Masked Offline Reports & Sanitized Copy Sharing** | Export self-contained HTML & JSON reports with business keys and raw values masked by default (no attachments or local absolute paths). Optionally replace non-key, non-dependent columns with consistent per-sample placeholders, strip workbook metadata, and re-verify across two clean workspaces before export. |
-| **Desktop Workbench + Scriptable CLI** | Shared Rust engine across a Windows desktop UI (Tauri 2 + React) and standalone CLI (`datarepro`) with structured `--json` / `--events` output and CI-ready exit codes (`0`–`4`). |
+| **Desktop Workbench + Scriptable CLI** | Shared Rust engine across a Windows desktop UI (Tauri 2 + React, auto-detecting system language with live Chinese/English switching in Settings) and standalone CLI (`datarepro`) with structured `--json` / `--events` output and CI-ready exit codes (`0`–`4`). |
 
 ## Screenshots
 

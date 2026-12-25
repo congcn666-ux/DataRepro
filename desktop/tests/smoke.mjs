@@ -453,6 +453,17 @@ try {
   writeFileSync(resolve(out, "window.png"), reportPng);
   writeFileSync(resolve(out, "D6-12.png"), reportPng);
   console.log("WebView2", reportPng.readUInt32BE(16), reportPng.readUInt32BE(20));
+
+  // 设置中自由切换中英文与跟随系统
+  await clickText("设置");
+  await driver.wait(until.elementLocated(By.css('[role="dialog"]')), 10000);
+  await driver.executeScript(`document.querySelector('input[name="app-locale"][value="en-US"]')?.click()`);
+  await driver.wait(async () => (await textOf('[role="dialog"]')).includes("Interface Language"), 10000);
+  assert.match(await textOf(".history h2"), /Run History/);
+  await driver.executeScript(`document.querySelector('input[name="app-locale"][value="system"]')?.click()`);
+  await driver.wait(async () => (await textOf('[role="dialog"]')).includes("界面语言"), 10000);
+  assert.match(await textOf(".history h2"), /运行历史/);
+  await clickText("关闭");
   } catch (err) {
     const body = await driver.findElement(By.css("main")).getText().catch(() => "");
     throw new Error(`${err instanceof Error ? err.message : err}\n${body}`);
