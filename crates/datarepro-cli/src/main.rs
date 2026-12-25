@@ -286,7 +286,7 @@ struct ReduceCliArgs {
     /// 右侧已登记适配器引用 JSON
     #[arg(long)]
     right_adapter: PathBuf,
-    /// 约简策略，当前仅支持 chunk
+    /// 约简策略：chunk（默认）、rowwise 或 prescreen_chunk（显式启用按受影响键预筛并回退）
     #[arg(long, default_value = "chunk")]
     strategy: String,
     /// 候选判定上限

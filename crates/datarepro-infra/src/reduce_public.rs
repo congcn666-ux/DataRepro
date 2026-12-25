@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use datarepro_core::contract::RunEvent;
 use datarepro_core::lifecycle::RunStatus;
+use datarepro_core::prescreen::{PrescreenRecord, ReduceStrategy};
 use datarepro_core::project::ProjectMode;
 use datarepro_core::reduce_budget::{ReduceBudget, ReduceStopReason};
 use datarepro_core::reduce_events::{
@@ -72,6 +73,8 @@ pub struct PublicReduceRequest {
 pub struct PublicReduceReport {
     pub parent_run_id: String,
     pub run_id: String,
+    pub strategy: ReduceStrategy,
+    pub prescreen: PrescreenRecord,
     pub row_count: usize,
     pub verification_status: String,
     pub sample_path: PathBuf,
@@ -110,12 +113,12 @@ pub fn select_run_target(
 pub fn run_public_reduce(
     req: &PublicReduceRequest,
 ) -> Result<PublicReduceReport, PublicReduceError> {
-    if req.strategy != "chunk" {
+    let Some(strategy) = ReduceStrategy::parse(&req.strategy) else {
         return Err(reject(format!(
-            "不支持的约简策略 `{}`，当前仅支持 chunk",
+            "不支持的约简策略 `{}`，仅支持 chunk、rowwise 或 prescreen_chunk",
             req.strategy
         )));
-    }
+    };
     if !req.original_path.is_file() {
         return Err(reject(format!(
             "原始输入不存在: {}",
@@ -174,6 +177,7 @@ pub fn run_public_reduce(
         },
         budget: req.budget,
         cache_enabled: req.cache_enabled,
+        strategy,
     })
     .map_err(|err| PublicReduceError::Failed(err.to_string()))?;
 
@@ -209,6 +213,8 @@ pub fn run_public_reduce(
     Ok(PublicReduceReport {
         parent_run_id: req.parent_run_id.clone(),
         run_id,
+        strategy: verify.strategy,
+        prescreen: verify.prescreen,
         row_count: verify.mapping.len(),
         verification_status,
         sample_path: verify.product_path,

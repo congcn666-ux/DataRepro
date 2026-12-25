@@ -16,6 +16,7 @@ pub mod contract;
 pub mod diff;
 pub mod lifecycle;
 pub mod mapping;
+pub mod prescreen;
 pub mod profiler;
 pub mod project;
 pub mod reduce_budget;

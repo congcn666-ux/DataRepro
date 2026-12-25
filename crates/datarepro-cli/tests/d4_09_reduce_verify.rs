@@ -3,6 +3,7 @@ use datarepro_core::candidate_verdict::CandidateVerdictKind;
 use datarepro_core::canonical::{CanonicalValue, CompositeKey};
 use datarepro_core::contract::FieldType;
 use datarepro_core::diff::DiffKind;
+use datarepro_core::prescreen::ReduceStrategy;
 use datarepro_core::reduce_budget::ReduceBudget;
 use datarepro_core::row_recheck::{MinimalityKind, StabilityKind};
 use datarepro_core::rules::{
@@ -281,6 +282,7 @@ fn s1_reduces_to_rows_44_and_799_and_replays_stably() {
         },
         budget: ReduceBudget::default(),
         cache_enabled: true,
+        strategy: ReduceStrategy::Chunk,
     })
     .unwrap();
     restore_work_inputs(&dual, &root.join("s1.csv"));
