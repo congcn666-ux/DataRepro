@@ -3,11 +3,10 @@
     "active": true,
     "targets": ["nsis"],
     "icon": ["icons/icon.ico"],
-    "licenseFile": "../../LICENSE-MIT",
+    "licenseFile": "../../LICENSE",
     "resources": {
       "../artifacts/bundle-stage/adapters/*.exe": "adapters/",
-      "../../LICENSE-MIT": "licenses/LICENSE-MIT",
-      "../../LICENSE-APACHE": "licenses/LICENSE-APACHE",
+      "../../LICENSE": "licenses/LICENSE",
       "../../THIRD_PARTY_NOTICES.md": "licenses/THIRD_PARTY_NOTICES.md",
       "../../docs/04.md": "docs/04-contract.md"
     },

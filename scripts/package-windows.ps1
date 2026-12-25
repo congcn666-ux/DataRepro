@@ -122,8 +122,7 @@ try {
         'adapters/datarepro-sample-adapter-a.exe',
         'adapters/datarepro-sample-adapter-b.exe',
         'adapters/datarepro-sample-adapter-c.exe',
-        'licenses/LICENSE-MIT',
-        'licenses/LICENSE-APACHE',
+        'licenses/LICENSE',
         'licenses/THIRD_PARTY_NOTICES.md',
         'docs/04-contract.md'
     )) {

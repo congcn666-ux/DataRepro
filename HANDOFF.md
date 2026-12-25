@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　已按用户指示完成公开前安全审查、双语开源门面（[README.md](README.md) / [README.zh-CN.md](README.zh-CN.md)）、完整双许可（[LICENSE-MIT](LICENSE-MIT) / [LICENSE-APACHE](LICENSE-APACHE)）、开源配套文档（[CHANGELOG.md](CHANGELOG.md)、[CONTRIBUTING.md](CONTRIBUTING.md)）、最新 Windows x64 离线安装包与独立 CLI 重打验机（`D6_15_ALL_VERIFIED`），并准备公开仓库与发布 `v0.1.0` GitHub Release。技术边界仍如实标注两项外部验证项（[D5-08](docs/tasks/records/D5-08.md) 与 [D6-14](docs/tasks/records/D6-14.md)）。
+**下一步**　已按用户指示完成公开仓库发布、`v0.1.0` GitHub Release，并将项目许可证整体切换为 **MIT + NO CLAUDE License（MITNC-1.0）**（[LICENSE](LICENSE)，`LicenseRef-MITNC-1.0`，源码可用许可证），同步更新 Cargo/npm/Tauri 配置、文档、安装包内嵌许可与 Release 产物。技术边界仍如实标注两项外部验证项（[D5-08](docs/tasks/records/D5-08.md) 与 [D6-14](docs/tasks/records/D6-14.md)）。
 
 ## 换模型先核对
 

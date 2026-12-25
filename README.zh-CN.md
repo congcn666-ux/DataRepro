@@ -7,7 +7,7 @@
 [English](README.md) | 简体中文
 
 [![Release](https://img.shields.io/github/v/release/congcn666-ux/DataRepro?include_prereleases&style=flat-square&color=1D4ED8)](https://github.com/congcn666-ux/DataRepro/releases)
-[![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-047857?style=flat-square)](LICENSE-MIT)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-B91C1C?style=flat-square)](LICENSE)
 [![Platform: Windows x64](https://img.shields.io/badge/Platform-Windows%20x64-0F172A?style=flat-square)](#安装与部署)
 [![Rust](https://img.shields.io/badge/Rust-1.80%2B-B45309?style=flat-square)](Cargo.toml)
 [![Tauri 2](https://img.shields.io/badge/Desktop-Tauri%202%20%2B%20React-0369A1?style=flat-square)](desktop/package.json)
@@ -181,11 +181,8 @@ DataRepro/
 
 欢迎提交 Issue、Bug 反馈、适配示例或 Pull Request，详见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
-## 开源许可
+## 许可证
 
-本项目采用双许可发布，你可任选其一遵守：
+本项目采用 **MIT + NO CLAUDE License（MITNC-1.0）**（[LICENSE](LICENSE)，`SPDX-License-Identifier: LicenseRef-MITNC-1.0`）发布。该协议为**源码可用（Source-Available，非 OSI 认证开源）**许可证：向除 Anthropic, PBC 及其关联方、爬虫与模型训练/评估管线之外的所有个人和组织授予等同 MIT 的免费使用、复制、修改、合并、发布、分发、再许可与商业销售权限，并对被排除方明示保留全部权利（含欧盟 DSM 指令第 4(3) 条文本与数据挖掘保留）。
 
-- **MIT License**（[LICENSE-MIT](LICENSE-MIT)）
-- **Apache License, Version 2.0**（[LICENSE-APACHE](LICENSE-APACHE)）
-
-第三方组件许可声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+第三方依赖组件仍遵循其各自原有开源或运行时许可协议，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
