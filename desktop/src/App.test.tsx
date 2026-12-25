@@ -1110,97 +1110,6 @@ it("D6-14: 错误提示自动定位焦点且差异行支持复制长货号", asy
   host.remove();
 });
 
-it("根据系统语言自动默认显示英文或中文（非中文系统回退英文）", () => {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-
-  // 1. 英文系统 -> 默认英文
-  mockNavigatorLocale("en-US", ["en-US", "en"]);
-  const enHost = document.createElement("div");
-  const enRoot = createRoot(enHost);
-  act(() => enRoot.render(<App />));
-  expect(enHost.querySelector('[role="status"]')?.textContent).toBe("No project opened");
-  expect(document.documentElement.lang).toBe("en");
-  expect(document.title).toContain("Cross-Version Data Diff");
-  expect([...enHost.querySelectorAll("button")].map(b => b.textContent)).toContain("Trial Sample");
-  expect([...enHost.querySelectorAll("button")].map(b => b.textContent)).toContain("Settings");
-  act(() => enRoot.unmount());
-
-  // 2. 其他非中文系统（如法语）-> 默认英文
-  mockNavigatorLocale("fr-FR", ["fr-FR"]);
-  const frHost = document.createElement("div");
-  const frRoot = createRoot(frHost);
-  act(() => frRoot.render(<App />));
-  expect(frHost.querySelector('[role="status"]')?.textContent).toBe("No project opened");
-  act(() => frRoot.unmount());
-
-  // 3. 繁体中文系统 -> 默认中文
-  mockNavigatorLocale("zh-TW", ["zh-TW"]);
-  const twHost = document.createElement("div");
-  const twRoot = createRoot(twHost);
-  act(() => twRoot.render(<App />));
-  expect(twHost.querySelector('[role="status"]')?.textContent).toBe("尚未打开项目");
-  expect(document.documentElement.lang).toBe("zh-CN");
-  act(() => twRoot.unmount());
-});
-
-it("在设置中可自由切换中英文与跟随系统，实时生效并持久化保存", async () => {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  mockNavigatorLocale("zh-CN", ["zh-CN"]);
-  vi.mocked(dispatch).mockImplementation(async operation => {
-    if (operation === "start_trial")
-      return { project_id: "prj_trial", name: "试用示例", mode: "snapshot_only" };
-    if (operation === "query_history") return [];
-    if (operation === "load_rule_editor") return ruleEditor();
-    throw new Error(operation);
-  });
-
-  const host = document.createElement("div");
-  document.body.appendChild(host);
-  const root = createRoot(host);
-  act(() => root.render(<App />));
-
-  // 打开欢迎页设置并切换为英文
-  const openSettingsBtn = [...host.querySelectorAll("button")].find(b => b.textContent === "设置");
-  expect(openSettingsBtn).toBeTruthy();
-  act(() => { openSettingsBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
-  const dialog = host.querySelector('[role="dialog"]');
-  expect(dialog?.textContent).toContain("界面语言");
-
-  const enRadio = host.querySelector('input[name="app-locale"][value="en-US"]') as HTMLInputElement;
-  expect(enRadio).toBeTruthy();
-  act(() => { enRadio.click(); });
-  expect(host.querySelector('[role="status"]')?.textContent).toBe("No project opened");
-  expect(window.localStorage.getItem(LOCALE_STORAGE_KEY)).toBe("en-US");
-  expect(document.documentElement.lang).toBe("en");
-
-  // 按 Escape 关闭设置弹窗
-  act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
-  expect(host.querySelector('[role="dialog"]')).toBeNull();
-
-  // 重新挂载验证持久化记住英文
-  act(() => root.unmount());
-  const root2 = createRoot(host);
-  act(() => root2.render(<App />));
-  expect(host.querySelector('[role="status"]')?.textContent).toBe("No project opened");
-
-  // 打开试用项目后在工作台顶栏设置中切回“跟随系统”（zh-CN）
-  const trialBtn = [...host.querySelectorAll("button")].find(b => b.textContent === "Trial Sample");
-  await act(async () => { trialBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
-  expect(host.querySelector('[role="status"]')?.textContent).toContain("Opened Trial Sample");
-  expect(host.querySelector(".history h2")?.textContent).toBe("Run History");
-
-  const topSettings = [...host.querySelectorAll("button")].find(b => b.textContent === "Settings");
-  act(() => { topSettings?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
-  const sysRadio = host.querySelector('input[name="app-locale"][value="system"]') as HTMLInputElement;
-  act(() => { sysRadio.click(); });
-  expect(window.localStorage.getItem(LOCALE_STORAGE_KEY)).toBe("system");
-  expect(host.querySelector('[role="status"]')?.textContent).toContain("已打开 试用示例");
-  expect(host.querySelector(".history h2")?.textContent).toBe("运行历史");
-
-  act(() => root2.unmount());
-  host.remove();
-});
-
 it("D7-04 脱敏副本预览展示保护列、剩余敏感类别、复验导出与扩展禁用退化", async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   let extensionEnabled = true;
@@ -1395,5 +1304,77 @@ it("在设置中可自由切换中英文与跟随系统，实时生效并持久�
   expect(host.querySelector(".history h2")?.textContent).toBe("运行历史");
 
   act(() => root2.unmount());
+  host.remove();
+});
+
+it("左侧工作流导航各项均可点击并自动打开对应面板", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  vi.mocked(dispatch).mockImplementation(async operation => {
+    if (operation === "start_trial")
+      return { project_id: "prj_trial", name: "试用示例", mode: "snapshot_only" };
+    if (operation === "query_history") return [];
+    if (operation === "load_rule_editor") return ruleEditor();
+    if (operation === "load_run_center")
+      return { mode: "snapshot_only", left: null, right: null, recycle: "没有活动任务" };
+    if (operation === "list_reduce_runs") return { runs: [] };
+    if (operation === "load_case_library")
+      return {
+        cases: [],
+        candidates: [],
+        original_available: false,
+        has_trial_original_backup: false,
+        can_save_verified: false,
+        readonly: false,
+      };
+    if (operation === "load_report_center")
+      return { runs: [], exported_reports: [], trial: true };
+    if (operation === "load_sanitize_center")
+      return {
+        ready: false,
+        extension_enabled: true,
+        reason: "请先冻结目标",
+        exports: [],
+        network_transmission_enabled: false,
+        claims_full_anonymization: false,
+      };
+    if (operation === "load_diff_workbench")
+      throw new Error("尚未完成比较，不能打开差异工作台");
+    throw new Error(operation);
+  });
+
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  act(() => root.render(<App />));
+
+  await act(async () => {
+    host.querySelector("button")?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+
+  const clickNav = async (label: string) => {
+    const link = [...host.querySelectorAll(".sidebar-nav a")].find(a => a.textContent?.includes(label));
+    expect(link, `missing sidebar link: ${label}`).toBeTruthy();
+    await act(async () => { link?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  };
+
+  await clickNav("运行中心");
+  expect(host.querySelector(".run-center")).toBeTruthy();
+
+  await clickNav("约简与恢复");
+  expect(host.querySelector(".reduce-history")).toBeTruthy();
+
+  await clickNav("案例与修复");
+  expect(host.querySelector(".case-library")).toBeTruthy();
+
+  await clickNav("历史报告");
+  expect(host.querySelector(".report-center")).toBeTruthy();
+
+  await clickNav("脱敏与分享");
+  expect(host.querySelector(".sanitize-center")).toBeTruthy();
+
+  await clickNav("差异工作台");
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain("尚未完成比较，不能打开差异工作台");
+
+  act(() => root.unmount());
   host.remove();
 });

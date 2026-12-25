@@ -951,6 +951,29 @@ export function App() {
     setInspectProgress(feed.exitCode === 0 ? t.inspectDone : t.inspectFailed);
   }
 
+  function scrollToPanel(id: string) {
+    window.requestAnimationFrame(() => {
+      document.getElementById(id)?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    });
+  }
+
+  function navClick(
+    event: React.MouseEvent<HTMLAnchorElement>,
+    targetId: string,
+    loader?: () => Promise<unknown>,
+  ) {
+    event.preventDefault();
+    if (busy) return;
+    if (!loader) {
+      scrollToPanel(targetId);
+      return;
+    }
+    void run(async () => {
+      await loader();
+      scrollToPanel(targetId);
+    });
+  }
+
   const current = history.find(row => row.run_id === selected);
 
   const systemResolvedName = systemLocale === "zh-CN" ? t.localeNameZh : t.localeNameEn;
@@ -1150,31 +1173,75 @@ export function App() {
         <p role="status" className="sidebar-status">{status}</p>
         <p className="sidebar-section-label">{t.sidebarWorkflowLabel}</p>
         <nav className="sidebar-nav">
-          <a href="#panel-history" className={history.length ? "is-active" : undefined}>
+          <a
+            href="#panel-history"
+            className={history.length ? "is-active" : undefined}
+            onClick={event => navClick(event, "panel-history")}
+          >
             <IconHistory size={15} />{t.navHistory}<span className={history.length ? "sidebar-dot on" : "sidebar-dot"} />
           </a>
-          <a href="#panel-inspect" className={inspect ? "is-active" : undefined}>
+          <a
+            href="#panel-inspect"
+            className={inspect ? "is-active" : undefined}
+            onClick={event => navClick(event, "panel-inspect")}
+          >
             <IconInspect size={15} />{t.navInspect}<span className={inspect ? "sidebar-dot on" : "sidebar-dot"} />
           </a>
-          <a href="#panel-rules" className={rulesOpen ? "is-active" : undefined}>
+          <a
+            href="#panel-rules"
+            className={rulesOpen ? "is-active" : undefined}
+            onClick={event => navClick(event, "panel-rules", rulesOpen ? undefined : loadRules)}
+          >
             <IconRules size={15} />{t.navRules}<span className={rulesOpen ? "sidebar-dot on" : "sidebar-dot"} />
           </a>
-          <a href="#panel-run" className={runOpen ? "is-active" : undefined}>
+          <a
+            href="#panel-run"
+            className={runOpen ? "is-active" : undefined}
+            onClick={event => navClick(event, "panel-run", runOpen ? undefined : loadRunCenter)}
+          >
             <IconRun size={15} />{t.navRun}<span className={runOpen ? "sidebar-dot on" : "sidebar-dot"} />
           </a>
-          <a href="#panel-diff" className={diffOpen ? "is-active" : undefined}>
+          <a
+            href="#panel-diff"
+            className={diffOpen ? "is-active" : undefined}
+            onClick={event => navClick(event, "panel-diff", diffOpen ? undefined : () => loadDiffPage(0, [null], "", "", ""))}
+          >
             <IconDiff size={15} />{t.navDiff}<span className={diffOpen ? "sidebar-dot on" : "sidebar-dot"} />
           </a>
-          <a href="#panel-reduce" className={reduceOpen || reduceRunsOpen ? "is-active" : undefined}>
-            <IconReduce size={15} />{t.navReduce}<span className={reduceOpen ? "sidebar-dot on" : "sidebar-dot"} />
+          <a
+            href="#panel-reduce"
+            className={reduceOpen || reduceRunsOpen ? "is-active" : undefined}
+            onClick={event => {
+              if (reduceOpen) {
+                navClick(event, "panel-reduce");
+              } else if (reduceState) {
+                navClick(event, "panel-reduce", () => reopenReduceRun(reduceState.run_id));
+              } else {
+                navClick(event, "panel-reduce-history", loadReduceRuns);
+              }
+            }}
+          >
+            <IconReduce size={15} />{t.navReduce}<span className={reduceOpen || reduceRunsOpen ? "sidebar-dot on" : "sidebar-dot"} />
           </a>
-          <a href="#panel-case" className={caseOpen ? "is-active" : undefined}>
+          <a
+            href="#panel-case"
+            className={caseOpen ? "is-active" : undefined}
+            onClick={event => navClick(event, "panel-case", caseOpen ? undefined : loadCaseLibrary)}
+          >
             <IconCase size={15} />{t.navCase}<span className={caseOpen ? "sidebar-dot on" : "sidebar-dot"} />
           </a>
-          <a href="#panel-report" className={reportOpen ? "is-active" : undefined}>
+          <a
+            href="#panel-report"
+            className={reportOpen ? "is-active" : undefined}
+            onClick={event => navClick(event, "panel-report", reportOpen ? undefined : () => loadReportCenter())}
+          >
             <IconReport size={15} />{t.navReport}<span className={reportOpen ? "sidebar-dot on" : "sidebar-dot"} />
           </a>
-          <a href="#panel-sanitize" className={sanitizeOpen ? "is-active" : undefined}>
+          <a
+            href="#panel-sanitize"
+            className={sanitizeOpen ? "is-active" : undefined}
+            onClick={event => navClick(event, "panel-sanitize", sanitizeOpen ? undefined : () => loadSanitizeCenter())}
+          >
             <IconShield size={15} />{t.navSanitize}<span className={sanitizeOpen ? "sidebar-dot on" : "sidebar-dot"} />
           </a>
         </nav>
@@ -1206,7 +1273,7 @@ export function App() {
           {error ? (
             <p role="alert" ref={alertRef} tabIndex={-1}>
               <IconAlert size={16} />
-              <span>{error}</span>
+              <span>{translateBackendText(locale, error)}</span>
             </p>
           ) : null}
           <section id="panel-history" className="panel history" aria-label={t.historyTitle}>
