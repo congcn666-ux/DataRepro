@@ -937,3 +937,113 @@ it("D6-11: 案例库保存已复验案例并分别区分 B、全修复 C、局�
   expect(resultText).not.toContain("完整回归通过");
   act(() => root.unmount());
 });
+
+it("D6-12: 历史报告展示范围与遮盖提示、冲突拒覆盖、换目录重导两份可读、缺制品不可复跑", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const exported: { report_id: string; run_id: string; dir_label: string; file_stem: string; includes_raw_values: boolean; masking_applied: boolean; has_html: boolean; has_json: boolean; generated_at: string }[] = [];
+  let missing = false;
+  vi.mocked(dispatch).mockImplementation(async (operation, params) => {
+    if (operation === "start_case_trial")
+      return { project_id: "prj_rep", name: "报告试用", mode: "dual_import" };
+    if (operation === "query_history") return [];
+    if (operation === "load_rule_editor") return ruleEditor();
+    if (operation === "load_case_library") {
+      return {
+        cases: [], candidates: [], original_available: true, has_trial_original_backup: true,
+        can_save_verified: true, readonly: false,
+      };
+    }
+    if (operation === "load_report_center") {
+      return {
+        runs: [{
+          run_id: "run_s1", mode: "dual_import", status: "completed", outcome: "diffs_found",
+          baseline_label: "sample-a", candidate_label: "sample-b", total_diff_items: 5,
+          missing_count: missing ? 1 : 0, replayable: !missing,
+          replay_label: missing ? "制品缺失，不可复跑" : "制品完整，可复跑",
+        }],
+        selected_run_id: "run_s1",
+        detail: {
+          run_id: "run_s1", mode: "dual_import", status: "completed", outcome: "diffs_found",
+          total_diff_items: 5, shown_diff_items: 5, truncated: false,
+          unexecuted_steps: [], limitations: [],
+          missing_artifacts: missing ? [{ kind: "diffs_db", id: "runs/run_s1/diffs.sqlite", label: "缺失差异库制品（runs/run_s1/diffs.sqlite）", detail: "仅保留运行清单摘要，无法展示完整明细或复跑" }] : [],
+          has_missing_artifacts: missing, replayable: !missing,
+          replay_label: missing ? "制品缺失，不可复跑（仅可查看摘要）" : "制品完整，可复跑",
+          masked_items: ["敏感业务键（使用报告内临时编号 key_0001 等）", "字段原值（默认以 [MASKED] 遮盖）"],
+          sensitive_attachment_warning: "默认导出仅包含脱敏后的离线 HTML 与 JSON 摘要，不含原附件与原值；若需包含字段原值须单独显式确认。",
+        },
+        exported_reports: exported,
+        trial: true,
+      };
+    }
+    if (operation === "export_report") {
+      const body = params as { slot?: string; file_stem?: string };
+      const dirLabel = `exports/${body.slot ?? "export_a"}`;
+      const stem = body.file_stem ?? "s1_report";
+      if (exported.some(item => item.dir_label === dirLabel && item.file_stem === stem)) {
+        throw new Error("目标报告文件已存在，拒绝覆盖以保护历史原件");
+      }
+      const id = `rpt_${exported.length + 1}`;
+      exported.push({
+        report_id: id, run_id: "run_s1", dir_label: dirLabel, file_stem: stem,
+        includes_raw_values: false, masking_applied: true, has_html: true, has_json: true, generated_at: "2026-12-25T00:00:00Z",
+      });
+      return { report_id: id, dir_label: dirLabel, file_stem: stem, masking_applied: true, contains_attachments: false };
+    }
+    if (operation === "open_local_report_summary") {
+      const id = (params as { report_id: string }).report_id;
+      const hit = exported.find(item => item.report_id === id)!;
+      return {
+        report_id: id, dir_label: hit.dir_label, file_stem: hit.file_stem, run_id: "run_s1",
+        mode: "dual_import", outcome: "diffs_found", masking_applied: true, includes_raw_values: false,
+        total_diff_items: 5, shown_diff_items: 5, json_digest: `sha256:${id}`, html_readable: true,
+      };
+    }
+    if (operation === "simulate_missing_artifact") {
+      missing = true;
+      return { removed: "runs/run_s1/diffs.sqlite" };
+    }
+    throw new Error(operation);
+  });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  act(() => root.render(<App />));
+  const openTrial = [...host.querySelectorAll("button")].find(b => b.textContent === "试用案例与修复");
+  await act(async () => { openTrial?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  const openReport = [...host.querySelectorAll("button")].find(b => b.textContent === "历史报告与导出");
+  await act(async () => { openReport?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  expect(host.querySelector(".report-sensitive-warning")?.textContent).toContain("不含原附件与原值");
+  expect(host.querySelector(".report-masked")?.textContent).toContain("默认遮盖");
+
+  const exportBtn = () => [...host.querySelectorAll("button")].find(b => b.textContent === "导出离线报告");
+  await act(async () => { exportBtn()?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  expect(host.querySelector(".exported-reports")?.textContent).toContain("exports/export_a/s1_report");
+
+  // 重复导出同目录触发冲突保护
+  await act(async () => { exportBtn()?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain("拒绝覆盖");
+
+  // 换目录槽位重导后两份均可读
+  const slotInput = host.querySelector(".report-export-bar input") as HTMLInputElement;
+  const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  await act(async () => {
+    setValue?.call(slotInput, "export_b");
+    slotInput.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => { exportBtn()?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  const openBtns = [...host.querySelectorAll(".exported-reports button")];
+  expect(openBtns).toHaveLength(2);
+  await act(async () => { openBtns[0].dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  expect(host.querySelector(".local-report-summary")?.textContent).toContain("exports/export_a");
+  await act(async () => { openBtns[1].dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  expect(host.querySelector(".local-report-summary")?.textContent).toContain("exports/export_b");
+
+  // 模拟缺制品 -> 定位缺失制品且不显示“可复跑”
+  const simMissing = [...host.querySelectorAll("button")].find(b => b.textContent === "模拟差异制品缺失");
+  await act(async () => { simMissing?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  expect(host.querySelector(".report-missing")?.textContent).toContain("缺失差异库制品");
+  const replayText = host.querySelector(".report-replay")?.textContent ?? "";
+  expect(replayText).toContain("不可复跑");
+  expect(replayText).not.toContain("制品完整，可复跑");
+  act(() => root.unmount());
+});

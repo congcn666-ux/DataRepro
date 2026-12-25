@@ -180,3 +180,22 @@ button:disabled { opacity: 0.6; }
 }
 .verify-combined { font-weight: 600; color: #183153; }
 .verify-other-diffs ul { padding-left: 1.2rem; margin: 0.25rem 0 0; }
+.report-center {
+  width: min(42rem, 100%);
+  margin-top: 1.75rem;
+  text-align: left;
+}
+.report-center h2 { font-size: 1.1rem; margin: 0 0 0.75rem; }
+.report-center p { margin: 0.35rem 0; }
+.report-center select, .report-center input:not([type="checkbox"]) { margin-left: 0.4rem; font: inherit; }
+.report-sensitive-warning { color: #8a4b08; font-weight: 600; }
+.report-masked, .report-missing { padding-left: 1.2rem; margin: 0.4rem 0; }
+.report-missing { color: #9b2c2c; font-weight: 600; }
+.exported-reports { list-style: none; padding: 0; margin: 0.75rem 0; }
+.exported-reports li { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0.35rem 0; }
+.local-report-summary {
+  margin-top: 0.75rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid #c5d0de;
+  background: #fff;
+}

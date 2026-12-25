@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d6-12-report-export` 完成 [D6-12](docs/tasks/records/D6-12.md) 前端历史报告与导出确认页面、Vitest 及置底 WebView2 窗口验证（Rust 后端与 Clippy 已通过）。
+**下一步**　[D6-12](docs/tasks/records/D6-12.md) 已完成本地等价全项验收并合入 PR #46，从 main 开始 [D6-13](docs/tasks/D6.md#d6-13)。
 
 ## 换模型先核对
 
