@@ -658,3 +658,157 @@ it("约简进度展示曲线、候选筛选展开、超时部分完成且不虚�
   expect(host.querySelector(".reduce-sample")?.textContent).toContain("checkpoint_best.csv");
   act(() => root.unmount());
 });
+
+it("D6-10: 中途离开与回到任务、取消防重、重开恢复与异版本检查点拒绝", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  let cancelled = false;
+  let resumeCalls = 0;
+  vi.mocked(dispatch).mockImplementation(async (operation) => {
+    if (operation === "start_diff_trial")
+      return { project_id: "prj_rec", name: "恢复试用", mode: "dual_import" };
+    if (operation === "query_history") return [];
+    if (operation === "load_rule_editor") return ruleEditor();
+    if (operation === "load_run_center") {
+      return {
+        mode: "dual_import",
+        left: { alias: "sample-a", revision: 1, fingerprint: "sha256:aaa", supports_reset: true, reusable: true },
+        right: { alias: "sample-b", revision: 1, fingerprint: "sha256:bbb", supports_reset: true, reusable: true },
+        seed_digest: "sha256:seed",
+        duration_ms: 10,
+        recycle: "子进程已回收",
+        hide_fake_diffs: false,
+        run: { status: "completed", show_diffs: true, total_diff_items: 2 },
+      };
+    }
+    if (operation === "load_diff_workbench") {
+      return {
+        run_id: "run_s1",
+        mode: "dual_import",
+        page_size: 2,
+        total_matched: 1,
+        has_more: false,
+        items: [{ diff_id: "d1", kind: "missing", kind_label: "缺失", key: "00123", left_label: "x", right_label: "无记录", selected: true }],
+        selected_ids: ["d1"],
+        selected_count: 1,
+        hidden_count: 0,
+        replay_allowed: true,
+        snapshot_blocks_replay: false,
+      };
+    }
+    if (operation === "start_reduce") return { run_id: "run_reduce_live" };
+    if (operation === "cancel_reduce") {
+      cancelled = true;
+      return {
+        run_id: "run_reduce_live",
+        cancel_requested: true,
+        duplicate_ignored: false,
+        terminal: true,
+        recycle_status: "子进程已回收 · 已保留最后命中检查点",
+        best_rows_count: 2,
+      };
+    }
+    if (operation === "load_reduce_progress" || operation === "reopen_reduce_run") {
+      return {
+        run_id: "run_reduce_live",
+        parent_run_id: "run_s1",
+        status: cancelled ? "cancelled" : "running",
+        status_label: cancelled ? "已取消（重开已恢复最后命中检查点）" : "约简运行中",
+        stop_reason: cancelled ? "cancelled" : null,
+        original_rows: 1000,
+        best_rows_count: 2,
+        best_rows: [44, 799],
+        judgments: 4,
+        hits: 2,
+        misses: 2,
+        unknowns: 0,
+        cache_enabled: true,
+        cache_hits: 0,
+        process_launches: 8,
+        max_candidates: 20,
+        used_candidates: 4,
+        remaining_candidates: 16,
+        total_budget_ms: 60000,
+        elapsed_ms: 400,
+        remaining_ms: 59600,
+        side_timeout_ms: 30000,
+        timings_ms: { trial_ms: 380, cache_ms: 0, verify_ms: 0, cleanup_ms: 20, total_ms: 400 },
+        independently_rechecked: false,
+        row_minimal: false,
+        stability: null,
+        verified_label: "未独立复验（仅最后命中检查点，不宣称逐行最小）",
+        can_continue: true,
+        cancel_requested: cancelled,
+        recycle_status: cancelled ? "重开恢复 · 无活动子进程 · 父运行只读保护" : "约简运行中",
+        sample_artifact_id: "sample_cp",
+        sample_digest: "sha256:cp",
+        last_seq: 5,
+        terminal: cancelled,
+        curve: [{ seq: 2, judgment_index: 1, best_rows: 2 }],
+        candidates: [],
+        unverified_items: ["取消前未完成独立两轮重放复验", "未完成逐行复检，不能宣称逐行最小"],
+        recovered_from_disk: operation === "reopen_reduce_run",
+        parent_immutable: true,
+      };
+    }
+    if (operation === "list_reduce_runs") {
+      return {
+        runs: [{
+          run_id: "run_reduce_live",
+          parent_run_id: "run_s1",
+          status: "cancelled",
+          status_label: "已取消（重开已恢复最后命中检查点）",
+          best_rows_count: 2,
+          original_rows: 1000,
+          judgments: 4,
+          independently_rechecked: false,
+          can_continue: true,
+          has_checkpoint: true,
+        }],
+      };
+    }
+    if (operation === "resume_reduce_from_checkpoint") {
+      resumeCalls += 1;
+      if (resumeCalls === 1) {
+        throw new Error("构建已变化，拒绝沿用检查点，请回到原件重新约简");
+      }
+      return {
+        child_run_id: "run_reduce_child_1",
+        parent_reduce_run_id: "run_reduce_live",
+        best_rows_count: 2,
+        remaining_candidates: 16,
+        parent_digest_unchanged: true,
+      };
+    }
+    throw new Error(operation);
+  });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  act(() => root.render(<App />));
+  const trial = [...host.querySelectorAll("button")].find(b => b.textContent === "试用差异");
+  await act(async () => { trial?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  const openDiff = [...host.querySelectorAll("button")].find(b => b.textContent === "打开差异工作台");
+  await act(async () => { openDiff?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  const startReduce = [...host.querySelectorAll("button")].find(b => b.textContent === "开始约简");
+  await act(async () => { startReduce?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  const leave = [...host.querySelectorAll("button")].find(b => b.textContent === "离开约简视图");
+  await act(async () => { leave?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  expect(host.querySelector(".reduce-progress")).toBeNull();
+  const back = [...host.querySelectorAll("button")].find(b => b.textContent === "回到约简任务");
+  await act(async () => { back?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  expect(host.querySelector(".reduce-progress")?.textContent).toContain("已从持久记录恢复");
+  const cancelBtn = [...host.querySelectorAll("button")].find(b => b.textContent === "取消约简") as HTMLButtonElement;
+  await act(async () => { cancelBtn.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  const cancelBtnAfter = [...host.querySelectorAll("button")].find(b => b.textContent === "取消约简") as HTMLButtonElement;
+  expect(cancelBtnAfter.disabled).toBe(true);
+  expect(host.querySelector(".reduce-unverified")?.textContent).toContain("未完成独立两轮重放复验");
+  const historyBtn = [...host.querySelectorAll("button")].find(b => b.textContent === "约简历史与恢复");
+  await act(async () => { historyBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  expect(host.querySelector(".reduce-history")?.textContent).toContain("run_reduce_live");
+  const resumeBtn = [...host.querySelectorAll("button")].find(b => b.textContent === "从检查点恢复子任务");
+  await act(async () => { resumeBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain("构建已变化");
+  await act(async () => { resumeBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  expect(host.querySelector(".reduce-progress [role='note']")?.textContent).toContain("run_reduce_child_1");
+  expect(host.querySelector(".reduce-progress [role='note']")?.textContent).toContain("父运行未改");
+  act(() => root.unmount());
+});

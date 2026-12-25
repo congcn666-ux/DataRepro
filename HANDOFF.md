@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d6-10-reduce-recovery` 完成 [D6-10](docs/tasks/records/D6-10.md) 前端中途离开/回到任务、重开恢复 UI、Vitest 及 WebView2 窗口验证（Rust 后端 31 项测试与 Clippy 已通过）。
+**下一步**　在 `feat/d6-10-reduce-recovery` 创建 PR 并等待远端检查通过后，更新 [D6-10](docs/tasks/records/D6-10.md) 与总清单、合入 main 并开始 [D6-11](docs/tasks/D6.md#d6-11)。
 
 ## 换模型先核对
 

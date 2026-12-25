@@ -12,9 +12,9 @@ const url = "http://127.0.0.1:4444";
 const out = resolve("artifacts");
 mkdirSync(out, { recursive: true });
 const cwd = mkdtempSync(resolve(out, "smoke-"));
-function instances() {
-  return execFileSync("tasklist", ["/FI", "IMAGENAME eq datarepro-desktop.exe", "/FO", "CSV", "/NH"],
-    { windowsHide: true }).toString().split(/\r?\n/).filter(line => line.includes("datarepro-desktop.exe"));
+function instances(image = "datarepro-desktop.exe") {
+  return execFileSync("tasklist", ["/FI", `IMAGENAME eq ${image}`, "/FO", "CSV", "/NH"],
+    { windowsHide: true }).toString().split(/\r?\n/).filter(line => line.includes(image));
 }
 const before = instances();
 assert.equal(before.length, 0, "请先关闭已在运行的开发窗口");
@@ -299,6 +299,53 @@ try {
   writeFileSync(resolve(out, "window.png"), reducePng);
   writeFileSync(resolve(out, "D6-09.png"), reducePng);
   console.log("WebView2", reducePng.readUInt32BE(16), reducePng.readUInt32BE(20));
+
+  // D6-10: 中途离开、回到任务、取消并重开回看历史与检查点恢复子任务
+  await driver.executeScript(`
+    const setBudget = (label, value) => {
+      const el = [...document.querySelectorAll(".reduce-budget-bar label")].find(item => item.textContent.includes(label));
+      const input = el?.querySelector("input");
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+      setter.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    setBudget("候选预算", "20");
+    setBudget("时间预算", "60000");
+  `);
+  await clickText("开始约简");
+  await driver.wait(async () => (await textOf(".reduce-progress")).includes("约简运行中"), 15000);
+  await clickText("离开约简视图");
+  await driver.wait(async () => (await textOf(".reduce-progress")) === "", 10000);
+  await clickText("回到约简任务");
+  await driver.wait(async () => (await textOf(".reduce-progress")).includes("父运行只读保护"), 10000);
+  if (await buttonEnabled("取消约简")) {
+    await clickText("取消约简");
+  }
+  await driver.wait(async () => {
+    const alert = await textOf('[role="alert"]');
+    if (alert) throw new Error(alert);
+    const panel = await textOf(".reduce-progress");
+    return panel.includes("已取消") || panel.includes("部分完成");
+  }, 60000);
+  assert.equal(await buttonEnabled("取消约简"), false, "取消后应禁用重复提交");
+  await clickText("约简历史与恢复");
+  await driver.wait(async () => (await textOf(".reduce-history")).includes("run_reduce_"), 10000);
+  await driver.executeScript("document.querySelector('.reduce-history button')?.click()");
+  await driver.wait(async () => (await textOf(".reduce-progress")).includes("已从持久记录恢复"), 10000);
+  assert.match(await textOf(".reduce-unverified"), /未确认项/);
+  await clickText("从检查点恢复子任务");
+  await driver.wait(async () => {
+    const alert = await textOf('[role="alert"]');
+    if (alert) throw new Error(alert);
+    return (await textOf(".reduce-progress [role='note']")).includes("父运行未改");
+  }, 30000);
+  await driver.executeScript("document.querySelector('.reduce-progress').scrollIntoView({block:'start'})");
+  const recoveryPng = Buffer.from(await driver.takeScreenshot(), "base64");
+  writeFileSync(resolve(out, "window.png"), recoveryPng);
+  writeFileSync(resolve(out, "D6-10.png"), recoveryPng);
+  console.log("WebView2", recoveryPng.readUInt32BE(16), recoveryPng.readUInt32BE(20));
+  assert.equal(instances("datarepro-sample-adapter-a.exe").length, 0, "左侧样例适配器子进程未退出");
+  assert.equal(instances("datarepro-sample-adapter-b.exe").length, 0, "右侧样例适配器子进程未退出");
   await clickText("试用快照差异");
   await driver.wait(async () => (await driver.findElement(By.css('[role="status"]')).getText()).includes("快照差异试用"), 15000);
   await driver.wait(async () => (await textOf(".diff-workbench")).includes("无记录"), 15000);

@@ -436,10 +436,13 @@ pub fn execute_reduce_worker(shared: Arc<Mutex<Bridge>>, prepared: PreparedReduc
                         json!({
                             "exit_code": exit_code,
                             "status": state.status,
+                            "status_label": state.status_label,
                             "stop_reason": state.stop_reason,
                             "best_rows_count": state.best_rows_count,
                             "independently_rechecked": state.independently_rechecked,
                             "row_minimal": state.row_minimal,
+                            "verified_label": state.verified_label,
+                            "recycle_status": state.recycle_status,
                             "can_continue": state.can_continue,
                         })
                     })
