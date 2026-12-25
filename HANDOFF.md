@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d6-09-reduce-progress` 创建 PR 并等待远端检查通过后，更新 [D6-09](docs/tasks/records/D6-09.md) 与总清单、合入 main 并开始 [D6-10](docs/tasks/D6.md#d6-10)。
+**下一步**　[D6-09](docs/tasks/records/D6-09.md) 远端检查已通过，合入 PR #43 后从 main 开始 [D6-10](docs/tasks/D6.md#d6-10)。
 
 ## 换模型先核对
 
