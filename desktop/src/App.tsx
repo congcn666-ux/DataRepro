@@ -1139,7 +1139,7 @@ export function App() {
             {error ? (
               <p role="alert" ref={alertRef} tabIndex={-1}>
                 <IconAlert size={16} />
-                <span>{error}</span>
+                <span>{translateBackendText(locale, error)}</span>
               </p>
             ) : null}
             {entryActions}
@@ -1348,7 +1348,7 @@ export function App() {
                 })}>{t.historyRebindBtn}</button>
               </div>
             ))}
-            {notice ? <p role="note">{notice}</p> : null}
+            {notice ? <p role="note">{translateBackendText(locale, notice)}</p> : null}
           </section>
 
           <section id="panel-inspect" className="panel inspect" aria-label={t.inspectTitle}>
@@ -1390,16 +1390,16 @@ export function App() {
                 <button className="btn-primary" disabled={busy || !artifact} onClick={() => run(() => runInspect(true))}>{t.inspectFullScanBtn}</button>
               </div>
             </div>
-            {inspectProgress ? <p className="inspect-progress">{inspectProgress}</p> : null}
+            {inspectProgress ? <p className="inspect-progress">{translateBackendText(locale, inspectProgress)}</p> : null}
             {inspect ? (
               <div className="inspect-result">
                 {inspect.ok === false ? (
                   <>
-                    <p>{inspect.summary ?? t.inspectFailed}</p>
+                    <p>{inspect.summary ? translateBackendText(locale, inspect.summary) : t.inspectFailed}</p>
                     <ul>
                       {(inspect.blockers ?? []).map(blocker => (
                         <li key={`${blocker.kind}-${blocker.location}`}>
-                          {blocker.kind} · {blocker.location} · {blocker.detail}
+                          {blocker.kind} · {blocker.location} · {translateBackendText(locale, blocker.detail)}
                         </li>
                       ))}
                     </ul>
@@ -1452,7 +1452,7 @@ export function App() {
                   {reviewing ? t.rulesHintReviewing(reviewing.revision) : t.rulesHintDraft}
                 </span>
               </div>
-              {reviewing ? <p>{t.rulesBannerReviewing(reviewing.revision, reviewing.edit_reason)}</p> : <p>{t.rulesBannerDraft}</p>}
+              {reviewing ? <p>{t.rulesBannerReviewing(reviewing.revision, translateBackendText(locale, reviewing.edit_reason))}</p> : <p>{t.rulesBannerDraft}</p>}
               <div className="rules-grid">
                 <label>
                   {t.rulesLeftMap}
@@ -1578,12 +1578,12 @@ export function App() {
               {compile && !compile.can_run ? (
                 <ul className="rule-conflicts">
                   {(compile.violations ?? []).map(item => (
-                    <li key={`${item.field_path}-${item.code}`}>{item.field_path} · {item.code} · {item.message}</li>
+                    <li key={`${item.field_path}-${item.code}`}>{item.field_path} · {item.code} · {translateBackendText(locale, item.message)}</li>
                   ))}
                 </ul>
               ) : null}
               {impact?.can_run ? <p className="rule-impact">{t.rulesImpactBanner(impact.key_merge_risk_groups, impact.key_merge_risk_rows)}</p> : null}
-              {ruleNotice ? <p role="note">{ruleNotice}</p> : null}
+              {ruleNotice ? <p role="note">{translateBackendText(locale, ruleNotice)}</p> : null}
             </section>
           ) : null}
 
@@ -2141,7 +2141,7 @@ export function App() {
                   </>
                 ) : (
                   <>
-                    <p className="case-missing-hint">{caseLib.missing_original_hint ?? t.caseMissingDefaultHint}</p>
+                    <p className="case-missing-hint">{caseLib.missing_original_hint ? translateBackendText(locale, caseLib.missing_original_hint) : t.caseMissingDefaultHint}</p>
                     <div className="actions">
                       {caseLib.has_trial_original_backup ? (
                         <button
@@ -2195,7 +2195,7 @@ export function App() {
                       onChange={event => setSelectedCandidate(event.target.value)}
                     >
                       {caseLib.candidates.map(item => (
-                        <option key={item.key} value={item.key}>{item.label}</option>
+                        <option key={item.key} value={item.key}>{translateBackendText(locale, item.label)}</option>
                       ))}
                     </select>
                   </label>
@@ -2237,7 +2237,10 @@ export function App() {
               {verifyResult ? (
                 <div className="case-verify-result">
                   <p className="verify-combined">
-                    {t.caseVerifyCombined(translateBackendText(locale, verifyResult.combined_label), verifyResult.candidate_label)}
+                    {t.caseVerifyCombined(
+                      translateBackendText(locale, verifyResult.combined_label),
+                      translateBackendText(locale, verifyResult.candidate_label),
+                    )}
                   </p>
                   <p className="verify-quick">
                     {t.caseVerifyQuick(
@@ -2256,7 +2259,7 @@ export function App() {
                     )}
                   </p>
                   {verifyResult.missing_original_hint ? (
-                    <p className="case-missing-hint">{verifyResult.missing_original_hint}</p>
+                    <p className="case-missing-hint">{translateBackendText(locale, verifyResult.missing_original_hint)}</p>
                   ) : null}
                   <div className="verify-other-diffs">
                     <p>{t.caseVerifyOtherDiffs(verifyResult.other_diff_keys.length)}</p>
@@ -2270,7 +2273,7 @@ export function App() {
                   </div>
                 </div>
               ) : null}
-              {caseNotice ? <p role="note">{caseNotice}</p> : null}
+              {caseNotice ? <p role="note">{translateBackendText(locale, caseNotice)}</p> : null}
             </section>
           ) : null}
 
@@ -2498,7 +2501,7 @@ export function App() {
                 </label>
               </div>
               {!sanitizeCenter.ready ? (
-                <p role="note">{sanitizeCenter.reason ?? t.sanitizeNotReadyFallback}</p>
+                <p role="note">{sanitizeCenter.reason ? translateBackendText(locale, sanitizeCenter.reason) : t.sanitizeNotReadyFallback}</p>
               ) : sanitizeCenter.preview ? (
                 <>
                   <p>
@@ -2530,7 +2533,9 @@ export function App() {
                                 setSanitizeSelected(next);
                               }}
                             />
-                            {col.input_column}（{clsLabel}）— {col.impact_explanation}
+                            {locale === "zh-CN"
+                              ? `${col.input_column}（${clsLabel}）— ${col.impact_explanation}`
+                              : `${col.input_column} (${clsLabel}) — ${translateBackendText(locale, col.impact_explanation)}`}
                           </label>
                         </li>
                       );
@@ -2614,7 +2619,11 @@ export function App() {
                       <ul>
                         {sanitizePreview.remaining_columns.map(item => (
                           <li key={item.input_column}>
-                            {t.sanitizeRemainingItem(item.input_column, item.category_label, item.reason)}
+                            {t.sanitizeRemainingItem(
+                              item.input_column,
+                              translateBackendText(locale, item.category_label),
+                              translateBackendText(locale, item.reason),
+                            )}
                           </li>
                         ))}
                       </ul>
@@ -2636,7 +2645,7 @@ export function App() {
                   ))}
                 </ul>
               ) : null}
-              {sanitizeNotice ? <p role="note">{sanitizeNotice}</p> : null}
+              {sanitizeNotice ? <p role="note">{translateBackendText(locale, sanitizeNotice)}</p> : null}
             </section>
           ) : null}
         </div>

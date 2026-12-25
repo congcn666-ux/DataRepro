@@ -461,12 +461,18 @@ try {
   `);
   await driver.wait(until.elementLocated(By.css(".sanitize-center")), 10000);
 
-  // 设置中自由切换中英文与跟随系统
+  // 设置中自由切换中英文与跟随系统，并核验英文模式下全工作台无残留中文
   await clickText("设置");
   await driver.wait(until.elementLocated(By.css('[role="dialog"]')), 10000);
   await driver.executeScript(`document.querySelector('input[name="app-locale"][value="en-US"]')?.click()`);
   await driver.wait(async () => (await textOf('[role="dialog"]')).includes("Interface Language"), 10000);
   assert.match(await textOf(".history h2"), /Run History/);
+  await clickText("Close");
+  const enWorkspaceText = await textOf(".workspace-main");
+  const strayCjk = enWorkspaceText.match(/[\u4e00-\u9fff]+/g) ?? [];
+  assert.deepEqual(strayCjk, [], `英文模式下工作台仍存在中文残留: ${strayCjk.join(", ")}`);
+  await clickText("Settings");
+  await driver.wait(until.elementLocated(By.css('[role="dialog"]')), 10000);
   await driver.executeScript(`document.querySelector('input[name="app-locale"][value="system"]')?.click()`);
   await driver.wait(async () => (await textOf('[role="dialog"]')).includes("界面语言"), 10000);
   assert.match(await textOf(".history h2"), /运行历史/);
