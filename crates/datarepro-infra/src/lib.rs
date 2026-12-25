@@ -33,6 +33,7 @@ pub mod reduce_verify;
 pub mod report_builder;
 pub mod report_export;
 pub mod run_control;
+pub mod sanitize_copy;
 pub mod snapshot_merge;
 pub mod snapshot_store;
 pub mod source_trace;
