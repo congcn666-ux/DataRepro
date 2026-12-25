@@ -74,6 +74,7 @@ pub struct Bridge {
     pub(crate) reduce: crate::reduce_progress::ReduceRuntime,
     pub(crate) cases: crate::case_library::CaseLibraryState,
     pub(crate) reports: crate::report_export::ReportCenterState,
+    pub(crate) sanitize: crate::sanitize_center::SanitizeCenterState,
 }
 
 impl Bridge {
@@ -99,6 +100,7 @@ impl Bridge {
             reduce: crate::reduce_progress::ReduceRuntime::default(),
             cases: crate::case_library::CaseLibraryState::default(),
             reports: crate::report_export::ReportCenterState::default(),
+            sanitize: crate::sanitize_center::SanitizeCenterState::default(),
         }
     }
     pub fn register_dir(&mut self, path: std::path::PathBuf) -> Result<String, String> {
@@ -499,6 +501,17 @@ impl Bridge {
                 let data = crate::report_export::handle(self, req.operation.as_str(), &req.params)?;
                 let mut response =
                     CommandEnvelope::ok(req.operation.clone(), "已处理历史报告与导出请求", &data);
+                response.request_id.clone_from(&req.request_id);
+                Ok(response)
+            }
+            "load_sanitize_center"
+            | "preview_sanitize_selection"
+            | "export_sanitized_copy"
+            | "toggle_share_extension" => {
+                let data =
+                    crate::sanitize_center::handle(self, req.operation.as_str(), &req.params)?;
+                let mut response =
+                    CommandEnvelope::ok(req.operation.clone(), "已处理脱敏副本与分享增强请求", &data);
                 response.request_id.clone_from(&req.request_id);
                 Ok(response)
             }

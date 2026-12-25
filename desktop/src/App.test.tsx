@@ -1098,3 +1098,109 @@ it("D6-14: 错误提示自动定位焦点且差异行支持复制长货号", asy
   act(() => root.unmount());
   host.remove();
 });
+
+it("D7-04 脱敏副本预览展示保护列、剩余敏感类别、复验导出与扩展禁用退化", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  let extensionEnabled = true;
+  vi.mocked(dispatch).mockImplementation(async (operation, params) => {
+    if (operation === "start_trial")
+      return { project_id: "prj_san", name: "脱敏测试", mode: "dual_import" };
+    if (operation === "query_history") return [];
+    if (operation === "load_rule_editor") return ruleEditor();
+    if (operation === "load_sanitize_center" || operation === "toggle_share_extension") {
+      if (operation === "toggle_share_extension") {
+        extensionEnabled = Boolean((params as { enabled?: boolean })?.enabled);
+      }
+      return {
+        ready: true,
+        run_id: "run_s1",
+        extension_enabled: extensionEnabled,
+        sample_file_name: "final.csv",
+        preview: {
+          policy: {
+            columns: [
+              { input_column: "sku", canonical_name: "sku", classification: "protected", impact_explanation: "业务键禁止替换" },
+              { input_column: "product_name", canonical_name: "product_name", classification: "replaceable", impact_explanation: "非关键列可替换" },
+            ],
+            replaceable_columns: ["product_name"],
+            protected_columns: ["sku"],
+            unknown_columns: [],
+          },
+          anonymization_disclaimer: "不能宣称已完全匿名，禁止自动外发",
+          network_transmission_enabled: false,
+        },
+        exports: [],
+        network_transmission_enabled: false,
+        claims_full_anonymization: false,
+      };
+    }
+    if (operation === "preview_sanitize_selection") {
+      const cols = (params as { columns?: string[] })?.columns ?? [];
+      if (cols.includes("sku")) throw new Error("所选列被依赖保护拦截：sku（protected）：业务键");
+      return {
+        run_id: "run_s1",
+        preview: {
+          selection_preview: {
+            selected_columns: cols,
+            remaining_columns: [
+              { input_column: "sku", classification: "protected", category_label: "业务键原值", reason: "用于对齐" },
+            ],
+            anonymization_disclaimer: "不能宣称已完全匿名",
+          },
+        },
+      };
+    }
+    if (operation === "export_sanitized_copy") {
+      const degraded = !extensionEnabled;
+      const entry = {
+        export_id: degraded ? "san_v1" : "san_ok",
+        extension_enabled: extensionEnabled,
+        degraded_to_v1_summary: degraded,
+        reproducible_copy_ready: !degraded,
+        copy_usability_label: degraded ? "分享增强扩展已禁用：仅导出 V1 默认脱敏摘要" : "可重放有效副本（两轮稳定命中）",
+        attachment_scope: degraded ? "v1_summary_only" : "sanitized_copy_and_summary",
+        exported_files: degraded
+          ? [{ file_name: "share_bundle.json", kind: "v1_summary_json", sha256: "sha256:v1" }]
+          : [{ file_name: "share_bundle_sanitized.csv", kind: "sanitized_copy_csv", sha256: "sha256:c1" }],
+        anonymization_disclaimer: "不能宣称已完全匿名",
+        network_transmission_enabled: false,
+        claims_full_anonymization: false,
+        mapping_exported: false,
+      };
+      return { export: entry, exports: [entry], extension_enabled: extensionEnabled };
+    }
+    throw new Error(operation);
+  });
+
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  act(() => root.render(<App />));
+
+  await act(async () => {
+    host.querySelector("button")?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  const openBtn = [...host.querySelectorAll("button")].find(b => b.textContent === "脱敏副本与分享");
+  await act(async () => { openBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  expect(host.querySelector(".sanitize-center")?.textContent).toContain("不能宣称已完全匿名");
+
+  // 选中可替换列 product_name 并预演剩余敏感类别 + 导出
+  const boxes = [...host.querySelectorAll(".sanitize-columns input[type='checkbox']")] as HTMLInputElement[];
+  await act(async () => { boxes[1].click(); });
+  const prevBtn = [...host.querySelectorAll("button")].find(b => b.textContent === "预演剩余敏感类别");
+  await act(async () => { prevBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  expect(host.querySelector(".sanitize-remaining")?.textContent).toContain("未替换列 sku");
+
+  const expBtn = [...host.querySelectorAll("button")].find(b => b.textContent === "复验并独立导出");
+  await act(async () => { expBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  expect(host.querySelector(".sanitize-exports")?.textContent).toContain("可重放有效副本");
+
+  // 关闭分享增强扩展并再次导出，验证退化为 V1 无样本摘要
+  const toggleBox = host.querySelector(".sanitize-center input[type='checkbox']") as HTMLInputElement;
+  await act(async () => { toggleBox.click(); });
+  await act(async () => { expBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  expect(host.querySelector(".sanitize-exports")?.textContent).toContain("v1_summary_only");
+
+  act(() => root.unmount());
+  host.remove();
+});

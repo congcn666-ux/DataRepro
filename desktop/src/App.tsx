@@ -295,6 +295,62 @@ type LocalReportSummary = {
   html_digest?: string | null;
 };
 
+type SanitizeFieldPolicy = {
+  input_column: string;
+  canonical_name?: string | null;
+  classification: "replaceable" | "protected" | "unknown";
+  impact_explanation: string;
+};
+
+type SanitizeRemainingPreview = {
+  selected_columns: string[];
+  remaining_columns: {
+    input_column: string;
+    classification: string;
+    category_label: string;
+    reason: string;
+  }[];
+  anonymization_disclaimer: string;
+};
+
+type SanitizeExportEntry = {
+  export_id: string;
+  extension_enabled: boolean;
+  degraded_to_v1_summary: boolean;
+  verify_status?: string | null;
+  reproducible_copy_ready: boolean;
+  copy_usability_label: string;
+  attachment_scope: string;
+  exported_files: { file_name: string; kind: string; sha256: string }[];
+  remaining_sensitivity?: SanitizeRemainingPreview | null;
+  anonymization_disclaimer: string;
+  network_transmission_enabled: boolean;
+  claims_full_anonymization: boolean;
+  mapping_exported: boolean;
+};
+
+type SanitizeCenterData = {
+  ready: boolean;
+  run_id?: string;
+  extension_enabled: boolean;
+  reason?: string;
+  sample_file_name?: string;
+  preview?: {
+    policy: {
+      columns: SanitizeFieldPolicy[];
+      replaceable_columns: string[];
+      protected_columns: string[];
+      unknown_columns: string[];
+    };
+    selection_preview?: SanitizeRemainingPreview | null;
+    anonymization_disclaimer: string;
+    network_transmission_enabled: boolean;
+  };
+  exports: SanitizeExportEntry[];
+  network_transmission_enabled: boolean;
+  claims_full_anonymization: boolean;
+};
+
 const ROW_HEIGHT = 44;
 const VIEWPORT = 132;
 
@@ -434,6 +490,14 @@ export function App() {
   const [confirmSensitive, setConfirmSensitive] = useState(false);
   const [localSummary, setLocalSummary] = useState<LocalReportSummary | null>(null);
   const [reportNotice, setReportNotice] = useState("");
+  const [sanitizeOpen, setSanitizeOpen] = useState(false);
+  const [sanitizeCenter, setSanitizeCenter] = useState<SanitizeCenterData | null>(null);
+  const [sanitizeSelected, setSanitizeSelected] = useState<string[]>([]);
+  const [sanitizePreview, setSanitizePreview] = useState<SanitizeRemainingPreview | null>(null);
+  const [sanitizeSlot, setSanitizeSlot] = useState("sanitize_a");
+  const [sanitizeStem, setSanitizeStem] = useState("share_bundle");
+  const [sanitizeIncludeSample, setSanitizeIncludeSample] = useState(false);
+  const [sanitizeNotice, setSanitizeNotice] = useState("");
   const alertRef = useRef<HTMLParagraphElement | null>(null);
 
   useEffect(() => {
@@ -523,6 +587,21 @@ export function App() {
     setConfirmSensitive(false);
     setLocalSummary(null);
     setReportNotice("");
+    setSanitizeOpen(false);
+    setSanitizeCenter(null);
+    setSanitizeSelected([]);
+    setSanitizePreview(null);
+    setSanitizeIncludeSample(false);
+    setSanitizeNotice("");
+  }
+
+  async function loadSanitizeCenter(runId?: string) {
+    const data = await dispatch<SanitizeCenterData>("load_sanitize_center", {
+      ...(runId ? { run_id: runId } : {}),
+    });
+    setSanitizeCenter(data);
+    setSanitizeOpen(true);
+    return data;
   }
 
   async function loadReportCenter(runId?: string) {
@@ -1325,6 +1404,7 @@ export function App() {
           <button disabled={busy} onClick={() => run(async () => { await loadReduceRuns(); })}>约简历史与恢复</button>
           <button disabled={busy} onClick={() => run(async () => { await loadCaseLibrary(); })}>打开案例库</button>
           <button disabled={busy} onClick={() => run(async () => { await loadReportCenter(); })}>历史报告与导出</button>
+          <button disabled={busy} onClick={() => run(async () => { await loadSanitizeCenter(); })}>脱敏副本与分享</button>
           {reduceState && !reduceOpen ? (
             <button disabled={busy} onClick={() => run(async () => { await reopenReduceRun(reduceState.run_id); })}>回到约简任务</button>
           ) : null}
@@ -1869,6 +1949,157 @@ export function App() {
             </div>
           ) : null}
           {reportNotice ? <p role="note">{reportNotice}</p> : null}
+        </section>
+      ) : null}
+      {opened && sanitizeOpen && sanitizeCenter ? (
+        <section className="sanitize-center" aria-label="脱敏副本与分享增强">
+          <h2>脱敏副本预览与独立导出（M4 可选扩展）</h2>
+          <p className="sanitize-disclaimer">
+            {sanitizeCenter.preview?.anonymization_disclaimer ?? "本工具默认不开启任何网络传输，禁止自动外发，且替换非关键列不能宣称已完全匿名。"}
+          </p>
+          <div className="actions">
+            <label>
+              <input
+                type="checkbox"
+                checked={sanitizeCenter.extension_enabled}
+                disabled={busy}
+                onChange={event => {
+                  const enabled = event.target.checked;
+                  void run(async () => {
+                    const updated = await dispatch<SanitizeCenterData>("toggle_share_extension", { enabled });
+                    setSanitizeCenter(updated);
+                    setSanitizeNotice(enabled ? "已启用 M4 样本脱敏替换扩展" : "已禁用分享增强扩展：将退化为不含样本的 V1 默认脱敏摘要");
+                  });
+                }}
+              />
+              启用分享增强扩展（关闭后退化为 V1 普通无样本摘要）
+            </label>
+          </div>
+          {!sanitizeCenter.ready ? (
+            <p role="note">{sanitizeCenter.reason ?? "请先冻结目标后再执行脱敏副本预览"}</p>
+          ) : sanitizeCenter.preview ? (
+            <>
+              <p>
+                目标运行 {sanitizeCenter.run_id} · 样本 {sanitizeCenter.sample_file_name} · 可替换 {sanitizeCenter.preview.policy.replaceable_columns.length} 列 · 受保护 {sanitizeCenter.preview.policy.protected_columns.length} 列 · 未知 {sanitizeCenter.preview.policy.unknown_columns.length} 列
+              </p>
+              <ul className="sanitize-columns" aria-label="字段依赖保护清单">
+                {sanitizeCenter.preview.policy.columns.map(col => {
+                  const checked = sanitizeSelected.includes(col.input_column);
+                  const clsLabel = col.classification === "replaceable"
+                    ? "可替换"
+                    : col.classification === "protected"
+                      ? "受保护"
+                      : "未知列";
+                  return (
+                    <li key={col.input_column}>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          disabled={busy}
+                          onChange={event => {
+                            const next = event.target.checked
+                              ? [...sanitizeSelected, col.input_column]
+                              : sanitizeSelected.filter(item => item !== col.input_column);
+                            setSanitizeSelected(next);
+                          }}
+                        />
+                        {col.input_column}（{clsLabel}）— {col.impact_explanation}
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+              <div className="actions">
+                <label>
+                  导出槽位
+                  <input value={sanitizeSlot} onChange={e => setSanitizeSlot(e.target.value)} />
+                </label>
+                <label>
+                  文件前缀
+                  <input value={sanitizeStem} onChange={e => setSanitizeStem(e.target.value)} />
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={sanitizeIncludeSample}
+                    disabled={busy || !sanitizeCenter.extension_enabled}
+                    onChange={e => setSanitizeIncludeSample(e.target.checked)}
+                  />
+                  附件范围：附带两轮复验通过的纯数据脱敏副本（默认仅摘要）
+                </label>
+                <button
+                  disabled={busy}
+                  onClick={() => run(async () => {
+                    const res = await dispatch<{ preview: { selection_preview?: SanitizeRemainingPreview | null } }>(
+                      "preview_sanitize_selection",
+                      { run_id: sanitizeCenter.run_id, columns: sanitizeSelected },
+                    );
+                    setSanitizePreview(res.preview.selection_preview ?? null);
+                    setSanitizeNotice(`已预演替换 ${sanitizeSelected.join(", ")}，请复核剩余敏感类别`);
+                  })}
+                >
+                  预演剩余敏感类别
+                </button>
+                <button
+                  disabled={busy}
+                  onClick={() => run(async () => {
+                    const res = await dispatch<{ export: SanitizeExportEntry; exports: SanitizeExportEntry[]; extension_enabled: boolean }>(
+                      "export_sanitized_copy",
+                      {
+                        run_id: sanitizeCenter.run_id,
+                        columns: sanitizeSelected,
+                        slot: sanitizeSlot,
+                        file_stem: sanitizeStem,
+                        include_sample: sanitizeIncludeSample,
+                      },
+                    );
+                    setSanitizeCenter(prev => prev ? { ...prev, exports: res.exports, extension_enabled: res.extension_enabled } : prev);
+                    setSanitizeNotice(`${res.export.copy_usability_label}（附件范围：${res.export.attachment_scope}）`);
+                  })}
+                >
+                  复验并独立导出
+                </button>
+                <button
+                  disabled={busy}
+                  onClick={() => run(async () => {
+                    await dispatch("export_sanitized_copy", {
+                      run_id: sanitizeCenter.run_id,
+                      columns: sanitizeSelected,
+                      slot: sanitizeSlot,
+                      file_stem: sanitizeStem,
+                      include_sample: sanitizeIncludeSample,
+                      cancel: true,
+                    });
+                  })}
+                >
+                  取消导出
+                </button>
+              </div>
+              {sanitizePreview ? (
+                <div className="sanitize-remaining" aria-label="剩余敏感类别预演">
+                  <p>{sanitizePreview.anonymization_disclaimer}</p>
+                  <ul>
+                    {sanitizePreview.remaining_columns.map(item => (
+                      <li key={item.input_column}>
+                        未替换列 {item.input_column} · {item.category_label} · {item.reason}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </>
+          ) : null}
+          {sanitizeCenter.exports.length ? (
+            <ul className="sanitize-exports" aria-label="脱敏导出记录">
+              {sanitizeCenter.exports.map(item => (
+                <li key={item.export_id}>
+                  {item.export_id} · {item.copy_usability_label} · 范围 {item.attachment_scope} · 文件 {item.exported_files.map(f => f.file_name).join(", ")}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {sanitizeNotice ? <p role="note">{sanitizeNotice}</p> : null}
         </section>
       ) : null}
     </main>
