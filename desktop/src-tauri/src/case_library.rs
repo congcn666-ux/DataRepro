@@ -176,7 +176,7 @@ fn register_builtin_adapter(alias: &str, bin: &str) -> Result<Registration, Stri
             AdapterSpec {
                 alias: alias.into(),
                 protocol: ADAPTER_PROTOCOL_VERSION,
-                build_id: format!("{bin}@0.1.0"),
+                build_id: format!("{bin}@{}", env!("CARGO_PKG_VERSION")),
                 formats: BTreeSet::from([AdapterFormat::Csv]),
                 allowed_env: BTreeSet::new(),
                 supports_reset: true,

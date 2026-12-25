@@ -49,17 +49,17 @@ DataRepro runs **100% offline**—no cloud APIs, no telemetry, no external datab
 
 Download the latest artifacts from [GitHub Releases](https://github.com/congcn666-ux/DataRepro/releases):
 
-- `DataRepro_0.1.0_x64-setup.exe` — NSIS offline installer bundling the desktop app, Microsoft Edge WebView2 x64 offline installer, built-in sample adapters, and licenses.
+- `DataRepro_0.1.1_x64-setup.exe` — NSIS offline installer bundling the desktop app, Microsoft Edge WebView2 x64 offline installer, built-in sample adapters, and licenses.
 - `datarepro-cli-x64.exe` — Standalone CLI executable (no WebView2 required).
 - `SHA256SUMS.txt` — SHA-256 verification checksums.
 
 ```powershell
 # Verify checksum
-Get-FileHash .\DataRepro_0.1.0_x64-setup.exe -Algorithm SHA256
+Get-FileHash .\DataRepro_0.1.1_x64-setup.exe -Algorithm SHA256
 
 # Interactive install: double-click the installer (supports non-ASCII / Chinese paths)
 # Silent install / in-place upgrade (preserves user projects and history):
-.\DataRepro_0.1.0_x64-setup.exe /S /D=C:\Tools\DataRepro
+.\DataRepro_0.1.1_x64-setup.exe /S /D=C:\Tools\DataRepro
 
 # Silent uninstall (preserves user projects and %LOCALAPPDATA%\com.congcn.datarepro):
 C:\Tools\DataRepro\uninstall.exe /S
@@ -175,7 +175,7 @@ DataRepro/
 - **Offline-first & zero auto-upload**: DataRepro performs no network calls during analysis, reduction, verification, or report export.
 - **Original files stay read-only**: Inputs are hashed (SHA-256) and verified before and after reduction or sanitization.
 - **No false claims**: Budget exhaustion is never labeled 100% complete; quick sample passes are never labeled full regression passes; sanitized copies strip workbook metadata and never export replacement maps, while explicitly listing remaining sensitive columns instead of claiming full anonymization.
-- **Release status**: `v0.1.0` is published as a **Technical Release Candidate** covering all automated engine, CLI, desktop UI, installer, prescreening, and sanitized-copy workflows. Detailed documentation is available in [docs/USER_GUIDE.md](docs/USER_GUIDE.md) and [CHANGELOG.md](CHANGELOG.md).
+- **Release status**: `v0.1.1` is published as a **Technical Release Candidate** covering all automated engine, CLI, desktop UI, bilingual Settings, installer, prescreening, and sanitized-copy workflows. Detailed documentation is available in [docs/USER_GUIDE.md](docs/USER_GUIDE.md) and [CHANGELOG.md](CHANGELOG.md).
 
 ## Contributing
 

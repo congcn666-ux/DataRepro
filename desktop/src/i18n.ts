@@ -469,7 +469,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     settingsOptEn: "English",
     settingsOptEnHint: "Always display the interface in English",
     settingsAboutTitle: "关于 DataRepro",
-    settingsAboutValue: "v0.1.0 · 离线本地工作台 · MITNC-1.0",
+    settingsAboutValue: "v0.1.1 · 离线本地工作台 · MITNC-1.0",
     localeNameZh: "简体中文",
     localeNameEn: "English",
 
@@ -834,7 +834,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     settingsOptEn: "English",
     settingsOptEnHint: "Always display the interface in English",
     settingsAboutTitle: "About DataRepro",
-    settingsAboutValue: "v0.1.0 · Offline Local Workbench · MITNC-1.0",
+    settingsAboutValue: "v0.1.1 · Offline Local Workbench · MITNC-1.0",
     localeNameZh: "Simplified Chinese",
     localeNameEn: "English",
 

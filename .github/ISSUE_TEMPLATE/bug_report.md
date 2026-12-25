@@ -10,7 +10,7 @@ A clear description of the bug.
 
 ## Environment
 - OS: (e.g. Windows 11 x64)
-- DataRepro version: (e.g. `v0.1.0` installer / CLI / source commit)
+- DataRepro version: (e.g. `v0.1.1` installer / CLI / source commit)
 - Mode: Dual Snapshot / Dual Import / Reduction / Case Verify / Sanitize
 
 ## Steps to Reproduce

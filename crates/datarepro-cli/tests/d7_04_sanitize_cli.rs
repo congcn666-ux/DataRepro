@@ -176,14 +176,14 @@ fn d7_04_cli_sanitize_preview_export_no_leak_no_overwrite_cancel_and_v1_degrade(
         &user,
         "sample-a",
         "datarepro-sample-adapter-a",
-        "datarepro-sample-adapter-a@0.1.0",
+        &format!("datarepro-sample-adapter-a@{}", env!("CARGO_PKG_VERSION")),
     );
     let right = register(
         &root,
         &user,
         "sample-b",
         "datarepro-sample-adapter-b",
-        "datarepro-sample-adapter-b@0.1.0",
+        &format!("datarepro-sample-adapter-b@{}", env!("CARGO_PKG_VERSION")),
     );
 
     let cmp = cli(
