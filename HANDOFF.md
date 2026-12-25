@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D6-09](docs/tasks/records/D6-09.md) 远端检查已通过，合入 PR #43 后从 main 开始 [D6-10](docs/tasks/D6.md#d6-10)。
+**下一步**　在 `feat/d6-10-reduce-recovery` 实现并验证 [D6-10](docs/tasks/records/D6-10.md)（中途离开/回到任务、重复取消、强制中断重开、父运行不可改、异版本检查点拒绝恢复、无遗留子进程）。
 
 ## 换模型先核对
 
