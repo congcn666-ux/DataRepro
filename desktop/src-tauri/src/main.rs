@@ -2,6 +2,8 @@
 
 mod bridge;
 mod case_library;
+#[cfg(test)]
+mod consistency;
 mod diff_workbench;
 mod inspect;
 mod progress;

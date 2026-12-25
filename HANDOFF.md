@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d6-13-consistency` 执行并验证 [D6-13](docs/tasks/records/D6-13.md) 桌面、CLI、离线报告三端一致性核对（S0、S1、S3、S5 去标识化逐项比对，覆盖 F16-T01 与 E12）。
+**下一步**　[D6-13](docs/tasks/records/D6-13.md) 已完成 S0/S1/S3/S5 三端一致性核对并合入 PR #47，从 main 开始 [D6-14](docs/tasks/D6.md#d6-14)（执行 1280×720 及 125% 缩放键盘/焦点/复制自动化验证并如实记录外部新用户试用阻塞）。
 
 ## 换模型先核对
 
