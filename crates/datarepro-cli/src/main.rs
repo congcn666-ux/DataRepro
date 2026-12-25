@@ -75,6 +75,11 @@ enum Commands {
     Case(CaseCliArgs),
     /// 对修复版执行小样本与全量复测（D5-06 开放）
     Verify(VerifyCliArgs),
+    /// 样本脱敏替换预览与复验导出（M4 / D7-04 可选扩展）
+    Sanitize {
+        #[command(subcommand)]
+        action: SanitizeCommands,
+    },
     /// 查询运行状态与历史摘要（D3-09 开放）
     Status(RunCliArgs),
     /// 请求取消活动运行（D3-09 开放）
@@ -368,6 +373,67 @@ struct VerifyCliArgs {
     report_dir: Option<PathBuf>,
 }
 
+#[derive(Debug, Subcommand)]
+enum SanitizeCommands {
+    /// 只读预览可替换列、受保护列、未知列与剩余敏感类别
+    Preview {
+        /// 项目目录路径
+        #[arg(long)]
+        project: PathBuf,
+        /// 已冻结目标的运行 ID
+        #[arg(long)]
+        run_id: String,
+        /// 待处理的已验证样本文件（CSV 或纯值 XLSX）
+        #[arg(long)]
+        sample: PathBuf,
+        /// 可选：用户试选的待替换列（逗号分隔）
+        #[arg(long, value_delimiter = ',')]
+        columns: Vec<String>,
+    },
+    /// 生成脱敏副本、在两份全新工作区两轮复验并导出到独立本地目录
+    Export {
+        /// 项目目录路径
+        #[arg(long)]
+        project: PathBuf,
+        /// 已冻结目标的运行 ID
+        #[arg(long)]
+        run_id: String,
+        /// 待处理的已验证样本文件（CSV 或纯值 XLSX）
+        #[arg(long)]
+        sample: PathBuf,
+        /// 共用种子文件
+        #[arg(long)]
+        seed: PathBuf,
+        /// 左侧已登记适配器引用 JSON
+        #[arg(long)]
+        left_adapter: PathBuf,
+        /// 右侧已登记适配器引用 JSON
+        #[arg(long)]
+        right_adapter: PathBuf,
+        /// 用户明确选择的待替换非关键列（逗号分隔）
+        #[arg(long, value_delimiter = ',')]
+        columns: Vec<String>,
+        /// 独立本地输出目录（禁止覆盖已存在目标）
+        #[arg(long)]
+        out_dir: PathBuf,
+        /// 导出文件名前缀（默认 sanitize_<run_id>）
+        #[arg(long)]
+        name: Option<String>,
+        /// 是否随报告附带两轮复验通过的脱敏副本文件（默认仅导出无样本摘要）
+        #[arg(long, default_value_t = false)]
+        include_sample: bool,
+        /// 显式禁用 M4 分享增强扩展，退化为 V1 普通默认脱敏摘要（不含样本）
+        #[arg(long, default_value_t = false)]
+        disable_share_extension: bool,
+        /// 显式模拟取消操作（不写入也不覆盖任何文件）
+        #[arg(long, default_value_t = false)]
+        cancel: bool,
+        /// 单侧超时毫秒（默认 30000）
+        #[arg(long, default_value_t = 30_000)]
+        timeout_ms: u64,
+    },
+}
+
 fn main() {
     let args: Vec<OsString> = std::env::args_os().collect();
     let code = execute(&args, &mut io::stdout(), &mut io::stderr());
@@ -407,6 +473,7 @@ fn execute(args: &[OsString], stdout: &mut impl Write, stderr: &mut impl Write) 
         }
         Some(Commands::Case(args)) => handle_case(args),
         Some(Commands::Verify(args)) => handle_verify(args),
+        Some(Commands::Sanitize { action }) => handle_sanitize(action),
         Some(Commands::Status(args)) => handle_status(args),
         Some(Commands::Cancel(args)) => handle_cancel(args),
     };
@@ -853,6 +920,250 @@ fn verify_envelope(scope: VerifyScope, payload: serde_json::Value) -> CommandEnv
         ),
     };
     CommandEnvelope::with_data_and_exit("verify", exit, summary, &payload, None)
+}
+
+fn handle_sanitize(action: SanitizeCommands) -> CommandEnvelope {
+    match action {
+        SanitizeCommands::Preview {
+            project,
+            run_id,
+            sample,
+            columns,
+        } => {
+            let (contract, raw_contract_json, target) =
+                match load_run_contract_and_target(&project, &run_id) {
+                    Ok(triple) => triple,
+                    Err(msg) => {
+                        return CommandEnvelope::err(
+                            "sanitize.preview",
+                            ExitCode::InvalidInput,
+                            ErrorCategory::InvalidInput,
+                            msg,
+                            None,
+                            false,
+                        )
+                    }
+                };
+            let _ = raw_contract_json;
+            let selected = if columns.is_empty() {
+                None
+            } else {
+                Some(columns.as_slice())
+            };
+            match datarepro_infra::sanitize_export::preview_sanitize_plan(
+                &sample,
+                &contract,
+                &target,
+                None,
+                selected,
+                &CsvReadOptions::default(),
+            ) {
+                Ok(report) => {
+                    if !report.rejections.is_empty() {
+                        CommandEnvelope::with_data_and_exit(
+                            "sanitize.preview",
+                            ExitCode::InvalidInput,
+                            format!(
+                                "所选列包含 {} 项受保护或未知列，已拒绝替换",
+                                report.rejections.len()
+                            ),
+                            &report,
+                            Some(AdapterDiagnostics {
+                                category: ErrorCategory::InvalidInput,
+                                message: report
+                                    .rejections
+                                    .iter()
+                                    .map(|r| format!("{}：{}", r.column, r.reason))
+                                    .collect::<Vec<_>>()
+                                    .join("；"),
+                                retryable: false,
+                                truncated_detail: None,
+                            }),
+                        )
+                    } else {
+                        CommandEnvelope::ok(
+                            "sanitize.preview",
+                            format!(
+                                "预览完成：可替换 {} 列，受保护 {} 列，未知 {} 列",
+                                report.policy.replaceable_columns.len(),
+                                report.policy.protected_columns.len(),
+                                report.policy.unknown_columns.len()
+                            ),
+                            &report,
+                        )
+                    }
+                }
+                Err(err) => CommandEnvelope::err(
+                    "sanitize.preview",
+                    ExitCode::InvalidInput,
+                    ErrorCategory::InvalidInput,
+                    err.to_string(),
+                    None,
+                    false,
+                ),
+            }
+        }
+        SanitizeCommands::Export {
+            project,
+            run_id,
+            sample,
+            seed,
+            left_adapter,
+            right_adapter,
+            columns,
+            out_dir,
+            name,
+            include_sample,
+            disable_share_extension,
+            cancel,
+            timeout_ms,
+        } => {
+            let stem = name.unwrap_or_else(|| format!("sanitize_{run_id}"));
+            let (contract, raw_contract_json, target) =
+                match load_run_contract_and_target(&project, &run_id) {
+                    Ok(triple) => triple,
+                    Err(msg) => {
+                        return CommandEnvelope::err(
+                            "sanitize.export",
+                            ExitCode::InvalidInput,
+                            ErrorCategory::InvalidInput,
+                            msg,
+                            None,
+                            false,
+                        )
+                    }
+                };
+            let left_ref = match load_adapter_ref(&left_adapter) {
+                Ok(v) => v,
+                Err(fail) => {
+                    return CommandEnvelope::err(
+                        "sanitize.export",
+                        fail.exit_code,
+                        fail.category,
+                        fail.summary,
+                        fail.detail,
+                        false,
+                    )
+                }
+            };
+            let right_ref = match load_adapter_ref(&right_adapter) {
+                Ok(v) => v,
+                Err(fail) => {
+                    return CommandEnvelope::err(
+                        "sanitize.export",
+                        fail.exit_code,
+                        fail.category,
+                        fail.summary,
+                        fail.detail,
+                        false,
+                    )
+                }
+            };
+            let nonce = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            let work_root = std::env::temp_dir().join(format!(
+                "datarepro-sanitize-verify-{}-{nonce}",
+                std::process::id()
+            ));
+            let ext = sample.extension().and_then(|s| s.to_str()).unwrap_or("csv");
+            let temp_copy = work_root.join(format!("staged_copy.{ext}"));
+            let req = datarepro_infra::sanitize_export::SanitizeExportRequest {
+                project_dir: project,
+                run_id,
+                verify_request: datarepro_infra::sanitize_verify::SanitizeVerifyRequest {
+                    original_path: sample,
+                    sanitized_output_path: temp_copy,
+                    seed_path: seed,
+                    left_adapter: left_ref,
+                    right_adapter: right_ref,
+                    contract,
+                    frozen_contract_json: Some(raw_contract_json),
+                    target,
+                    template_deps: None,
+                    selected_columns: columns,
+                    verify_work_root: work_root.clone(),
+                    timeout_ms,
+                    csv_options: CsvReadOptions::default(),
+                },
+                out_dir,
+                file_stem: stem,
+                include_sanitized_sample: include_sample,
+                extension_enabled: !disable_share_extension,
+                cancelled: cancel,
+            };
+            let result = datarepro_infra::sanitize_export::export_sanitized_bundle(&req);
+            let _ = std::fs::remove_dir_all(&work_root);
+            match result {
+                Ok(report) => {
+                    let exit = if report.degraded_to_v1_summary || report.reproducible_copy_ready {
+                        ExitCode::Ok
+                    } else {
+                        ExitCode::Incomplete
+                    };
+                    CommandEnvelope::with_data_and_exit(
+                        "sanitize.export",
+                        exit,
+                        report.copy_usability_label.clone(),
+                        &report,
+                        None,
+                    )
+                }
+                Err(err) => {
+                    let exit = match err {
+                        datarepro_infra::sanitize_export::SanitizeExportError::Cancelled => {
+                            ExitCode::Incomplete
+                        }
+                        datarepro_infra::sanitize_export::SanitizeExportError::InvalidStem(_)
+                        | datarepro_infra::sanitize_export::SanitizeExportError::TargetExists(_)
+                        | datarepro_infra::sanitize_export::SanitizeExportError::SelectionRejected(
+                            _,
+                        ) => ExitCode::InvalidInput,
+                        _ => ExitCode::ExecutionError,
+                    };
+                    let cat = if exit == ExitCode::InvalidInput {
+                        ErrorCategory::InvalidInput
+                    } else {
+                        ErrorCategory::ExecutionFailed
+                    };
+                    CommandEnvelope::err("sanitize.export", exit, cat, err.to_string(), None, false)
+                }
+            }
+        }
+    }
+}
+
+fn load_run_contract_and_target(
+    project_dir: &std::path::Path,
+    run_id: &str,
+) -> Result<
+    (
+        datarepro_core::rules::CompareContract,
+        String,
+        datarepro_core::target::FrozenTarget,
+    ),
+    String,
+> {
+    let manifest_path = project_dir
+        .join("runs")
+        .join(run_id)
+        .join("compare_manifest.json");
+    if !manifest_path.is_file() {
+        return Err(format!("运行 `{run_id}` 尚未完成比较或不存在"));
+    }
+    let manifest: datarepro_infra::compare_service::CompareManifest =
+        serde_json::from_slice(&std::fs::read(&manifest_path).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+    let (store, _) = ProjectStore::open(project_dir).map_err(|e| e.to_string())?;
+    let rev = store
+        .get_profile_revision(&manifest.profile_id, manifest.profile_revision)
+        .map_err(|e| e.to_string())?;
+    let contract: datarepro_core::rules::CompareContract =
+        serde_json::from_str(&rev.config_json).map_err(|e| e.to_string())?;
+    let target = datarepro_infra::target_store::load_run_target(project_dir, run_id)
+        .map_err(|e| format!("读取运行冻结目标失败: {e}"))?;
+    Ok((contract, rev.config_json, target))
 }
 
 fn handle_target(args: TargetCliArgs) -> CommandEnvelope {

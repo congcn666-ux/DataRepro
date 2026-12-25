@@ -72,6 +72,8 @@ pub struct SanitizeVerifyRequest {
     pub left_adapter: AdapterRef,
     pub right_adapter: AdapterRef,
     pub contract: CompareContract,
+    /// 可选：原运行已冻结规则的原始规范 JSON；提供时直接写出以保证两轮重放与原运行 `profile_digest` 逐字节一致。
+    pub frozen_contract_json: Option<String>,
     pub target: FrozenTarget,
     pub template_deps: Option<TemplateDependencySpec>,
     pub selected_columns: Vec<String>,
@@ -130,7 +132,11 @@ pub fn run_sanitized_copy_verify(
 
     fs::create_dir_all(&req.verify_work_root)?;
     let contract_file = req.verify_work_root.join("frozen_contract.json");
-    fs::write(&contract_file, serde_json::to_vec_pretty(&req.contract)?)?;
+    if let Some(raw) = &req.frozen_contract_json {
+        fs::write(&contract_file, raw.as_bytes())?;
+    } else {
+        fs::write(&contract_file, serde_json::to_vec_pretty(&req.contract)?)?;
+    }
 
     // 2. 在两份全新独立隔离项目/工作区中分别执行两轮完整重放（绕过一切缓存）
     let (round1, sig1) = execute_isolated_round(req, &contract_file, &built.report.output_path, 1)?;
@@ -217,22 +223,33 @@ pub fn reverify_original_sample(
 ) -> Result<SanitizeReplayRound, SanitizeVerifyError> {
     fs::create_dir_all(work_dir)?;
     let contract_file = work_dir.join("frozen_contract.json");
-    fs::write(&contract_file, serde_json::to_vec_pretty(&req.contract)?)?;
+    if let Some(raw) = &req.frozen_contract_json {
+        fs::write(&contract_file, raw.as_bytes())?;
+    } else {
+        fs::write(&contract_file, serde_json::to_vec_pretty(&req.contract)?)?;
+    }
     let proj_dir = work_dir.join("original-reverify-proj");
-    let _ = ProjectStore::create(
+    let (mut store, _) = ProjectStore::create(
         &proj_dir,
         "sanitize-original-reverify",
         ProjectMode::DualImport,
         RetentionPolicy::WorkSession,
     )
     .map_err(|e| SanitizeVerifyError::Failed(e.to_string()))?;
+    let frozen_ref = freeze_in_store(&mut store, req.frozen_contract_json.as_deref())?;
+    drop(store);
     let (round, _) = run_single_replay(
         &proj_dir,
         &req.original_path,
         &req.seed_path,
         &req.left_adapter,
         &req.right_adapter,
-        &contract_file,
+        if frozen_ref.is_some() {
+            None
+        } else {
+            Some(&contract_file)
+        },
+        frozen_ref,
         &req.target,
         req.timeout_ms,
         0,
@@ -248,13 +265,15 @@ fn execute_isolated_round(
 ) -> Result<(SanitizeReplayRound, Option<Vec<String>>), SanitizeVerifyError> {
     let nonce = uuid::Uuid::new_v4().simple();
     let proj_dir = req.verify_work_root.join(format!("round-{round}-{nonce}"));
-    let _ = ProjectStore::create(
+    let (mut store, _) = ProjectStore::create(
         &proj_dir,
         &format!("sanitize-verify-r{round}"),
         ProjectMode::DualImport,
         RetentionPolicy::WorkSession,
     )
     .map_err(|e| SanitizeVerifyError::Failed(e.to_string()))?;
+    let frozen_ref = freeze_in_store(&mut store, req.frozen_contract_json.as_deref())?;
+    drop(store);
 
     Ok(run_single_replay(
         &proj_dir,
@@ -262,11 +281,39 @@ fn execute_isolated_round(
         &req.seed_path,
         &req.left_adapter,
         &req.right_adapter,
-        contract_file,
+        if frozen_ref.is_some() {
+            None
+        } else {
+            Some(contract_file)
+        },
+        frozen_ref,
         &req.target,
         req.timeout_ms,
         round,
     ))
+}
+
+fn freeze_in_store(
+    store: &mut ProjectStore,
+    raw_json: Option<&str>,
+) -> Result<Option<(String, u32)>, SanitizeVerifyError> {
+    let Some(raw) = raw_json else {
+        return Ok(None);
+    };
+    let draft = store
+        .save_profile_draft(
+            None,
+            "frozen-sanitize-verify",
+            None,
+            None,
+            raw,
+            "脱敏副本复验",
+        )
+        .map_err(|e| SanitizeVerifyError::Failed(e.to_string()))?;
+    let rev = store
+        .freeze_profile_revision(&draft.draft_id, None)
+        .map_err(|e| SanitizeVerifyError::Failed(e.to_string()))?;
+    Ok(Some((rev.profile_id, rev.revision)))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -276,20 +323,25 @@ fn run_single_replay(
     seed_path: &Path,
     left_adapter: &AdapterRef,
     right_adapter: &AdapterRef,
-    contract_file: &Path,
+    contract_file: Option<&Path>,
+    frozen_profile: Option<(String, u32)>,
     target: &FrozenTarget,
     timeout_ms: u64,
     round: u8,
 ) -> (SanitizeReplayRound, Option<Vec<String>>) {
+    let (profile_id, profile_revision) = match frozen_profile {
+        Some((pid, rev)) => (Some(pid), Some(rev)),
+        None => (None, None),
+    };
     let cmp = run_dual_import_compare(&DualImportCompareRequest {
         project_dir: proj_dir.to_path_buf(),
         input_path: input_path.to_path_buf(),
         seed_path: seed_path.to_path_buf(),
         left_adapter: left_adapter.clone(),
         right_adapter: right_adapter.clone(),
-        contract_path: Some(contract_file.to_path_buf()),
-        profile_id: None,
-        profile_revision: None,
+        contract_path: contract_file.map(Path::to_path_buf),
+        profile_id,
+        profile_revision,
         baseline_label: "baseline-A".into(),
         candidate_label: "candidate-B".into(),
         request_reduce: false,

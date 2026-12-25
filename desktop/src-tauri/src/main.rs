@@ -11,6 +11,7 @@ mod project;
 mod reduce_progress;
 mod report_export;
 mod run_center;
+mod sanitize_center;
 use tauri::Manager;
 
 #[cfg(all(feature = "smoke", debug_assertions))]
