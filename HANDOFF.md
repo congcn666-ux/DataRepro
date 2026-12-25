@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D6-14](docs/tasks/records/D6-14.md) 已完成 1280×720 / 125% 缩放与键盘/焦点/错误定位/长货号复制技术验证并如实标为外部新用户试用阻塞（合入 PR #48），从 main 开始 [D6-15](docs/tasks/D6.md#d6-15) Windows x64 离线安装包封装与干净环境验证。
+**下一步**　在 `feat/d6-15-installer` 实现并验证 [D6-15](docs/tasks/records/D6-15.md) Windows x64 NSIS 离线安装包（带内置 Rust 演示适配器、协议文件、WebView2 offlineInstaller、独立 CLI、中文路径安装/升级/卸载保数据及离线复跑 S1）。
 
 ## 换模型先核对
 
