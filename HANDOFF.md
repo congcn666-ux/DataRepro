@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D6-14](docs/tasks/records/D6-14.md) 已完成 1280×720 / 125% 缩放与键盘/焦点/错误定位/长货号复制技术验证并如实标为外部新用户试用阻塞（合入 PR #48），从 main 开始 [D6-15](docs/tasks/D6.md#d6-15) Windows x64 离线安装包封装与干净环境验证。
+**下一步**　[D6-15](docs/tasks/records/D6-15.md) 已完成 Windows x64 NSIS 离线安装包与独立 CLI 封装及中文路径安装/复跑/升级/卸载保数据验收并合入 PR #49，从 main 开始最后一项 [D6-16](docs/tasks/D6.md#d6-16) 核对 V1 交付边界。
 
 ## 换模型先核对
 

@@ -283,6 +283,8 @@ pub fn find_sample_bin(name: &str) -> Result<PathBuf, String> {
     }
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
+            candidates.push(dir.join("adapters").join(&file));
+            candidates.push(dir.join("resources").join("adapters").join(&file));
             candidates.push(dir.join(&file));
             candidates.push(dir.join("../../../target/debug").join(&file));
             candidates.push(dir.join("../../../target/release").join(&file));
