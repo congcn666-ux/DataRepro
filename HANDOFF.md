@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d6-15-installer` 实现并验证 [D6-15](docs/tasks/records/D6-15.md) Windows x64 NSIS 离线安装包（带内置 Rust 演示适配器、协议文件、WebView2 offlineInstaller、独立 CLI、中文路径安装/升级/卸载保数据及离线复跑 S1）。
+**下一步**　[D6-15](docs/tasks/records/D6-15.md) 已完成 Windows x64 NSIS 离线安装包与独立 CLI 封装及中文路径安装/复跑/升级/卸载保数据验收并合入 PR #49，从 main 开始最后一项 [D6-16](docs/tasks/D6.md#d6-16) 核对 V1 交付边界。
 
 ## 换模型先核对
 
