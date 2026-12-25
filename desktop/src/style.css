@@ -4,13 +4,20 @@
   color: #183153;
 }
 
-body { margin: 0; }
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; overflow-x: hidden; }
 main {
   display: grid;
   min-height: 100vh;
   place-content: center;
   justify-items: center;
   padding: 1.5rem;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+:focus-visible {
+  outline: 2px solid #0b57d0;
+  outline-offset: 2px;
 }
 main.opened { place-content: start center; }
 h1 {
@@ -105,12 +112,24 @@ button:disabled { opacity: 0.6; }
   position: absolute;
   left: 0;
   right: 0;
-  height: 44px;
+  min-height: 44px;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 0.4rem;
   padding: 0 0.6rem;
   box-sizing: border-box;
+}
+.sku-token {
+  font-family: Consolas, "Cascadia Mono", monospace;
+  user-select: text;
+  background: #eef3fa;
+  padding: 0.1rem 0.3rem;
+  border-radius: 0.25rem;
+}
+.copy-sku {
+  padding: 0.2rem 0.5rem;
+  font-size: 0.85rem;
 }
 .diff-preview, .diff-evidence { margin-top: 0.75rem; }
 .reduce-progress {

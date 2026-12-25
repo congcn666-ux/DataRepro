@@ -1047,3 +1047,54 @@ it("D6-12: 历史报告展示范围与遮盖提示、冲突拒覆盖、换目录
   expect(replayText).not.toContain("制品完整，可复跑");
   act(() => root.unmount());
 });
+
+it("D6-14: 错误提示自动定位焦点且差异行支持复制长货号", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  vi.mocked(dispatch).mockImplementation(async (operation) => {
+    if (operation === "start_snapshot_diff_trial")
+      return { project_id: "prj_a11y", name: "无障碍试用", mode: "snapshot_only" };
+    if (operation === "query_history") return [];
+    if (operation === "load_rule_editor") return ruleEditor();
+    if (operation === "load_diff_workbench") {
+      return {
+        run_id: "run_a11y",
+        mode: "snapshot_only",
+        page_size: 2,
+        total_matched: 1,
+        has_more: false,
+        items: [{
+          diff_id: "long_1",
+          kind: "missing",
+          kind_label: "缺失",
+          key: "000012345678901234567890",
+          left_label: "长货号原值",
+          right_label: "无记录",
+          selected: true,
+        }],
+        selected_ids: ["long_1"],
+        selected_count: 1,
+        hidden_count: 0,
+        replay_allowed: false,
+        snapshot_blocks_replay: true,
+      };
+    }
+    if (operation === "start_replay") throw new Error("快照模式不能启动重放");
+    throw new Error(operation);
+  });
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  act(() => root.render(<App />));
+  const trial = [...host.querySelectorAll("button")].find(b => b.textContent === "试用快照差异");
+  await act(async () => { trial?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  const copyBtn = host.querySelector(".copy-sku") as HTMLButtonElement;
+  await act(async () => { copyBtn.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  expect(host.querySelector('.diff-workbench [role="note"]')?.textContent).toContain("已复制货号 000012345678901234567890");
+  const replay = [...host.querySelectorAll("button")].find(b => b.textContent === "启动重放");
+  await act(async () => { replay?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  const alertEl = host.querySelector('[role="alert"]');
+  expect(alertEl?.textContent).toContain("快照模式不能启动重放");
+  expect(document.activeElement).toBe(alertEl);
+  act(() => root.unmount());
+  host.remove();
+});
