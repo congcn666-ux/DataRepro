@@ -24,6 +24,37 @@ artifacts/
 .DS_Store
 Thumbs.db
 
+# 本地工作流规则、过程规划与工具配置（仅本地保留，不随仓库上传）
+**/AGENTS.md
+**/CLAUDE.md
+**/GEMINI.md
+**/HANDOFF.md
+**/PROMPTS.md
+.agent/
+.agents/
+.claude/
+.codex/
+.gemini/
+.cursor/
+.cursorrules
+.cursorignore
+.windsurf/
+.windsurfrules
+.copilot/
+.github/copilot-instructions.md
+.aider*
+.orca/
+docs/tasks/
+docs/features/
+docs/01.md
+docs/02.md
+docs/03.md
+docs/05.md
+docs/06.md
+docs/07.md
+docs/dev.md
+docs/m1.md
+
 # 运行数据。仅允许在 tests/fixtures/synthetic 放经审核的合成表格
 .datarepro/
 inputs/

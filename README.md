@@ -166,7 +166,7 @@ DataRepro/
 │   ├── src-tauri/                 # Restricted Tauri 2 Rust bridge & consistency tests
 │   └── tests/                     # WebView2 smoke, 1280x720@125% a11y, and installed-app verification scripts
 ├── scripts/                       # Local CI (`ci-local.ps1`, `ci-desktop.ps1`) and NSIS packaging (`package-windows.ps1`)
-├── docs/                          # User guide (`USER_GUIDE.md`), architecture specs, and verification records
+├── docs/                          # User guide (`USER_GUIDE.md`), data contract (`04.md`), and protocol specs (`contracts/v1.md`)
 └── tests/fixtures/synthetic/      # Synthetic benchmark datasets (S0–S5)
 ```
 
