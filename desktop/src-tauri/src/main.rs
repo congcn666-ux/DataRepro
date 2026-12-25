@@ -5,6 +5,7 @@ mod diff_workbench;
 mod inspect;
 mod progress;
 mod project;
+mod reduce_progress;
 mod run_center;
 use tauri::Manager;
 

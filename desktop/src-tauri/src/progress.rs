@@ -79,12 +79,24 @@ impl Journal {
             .map(|r| r.unwrap_or_default())
             .map_err(|e| e.to_string())
     }
+    #[cfg(test)]
     pub fn append(
         &self,
         run: &str,
         kind: RunEventKind,
         stage: &str,
         exit: Option<i32>,
+    ) -> Result<RunEvent, String> {
+        let payload = exit.map_or(json!({}), |code| json!({"exit_code":code}));
+        self.append_with_payload(run, kind, stage, exit, payload)
+    }
+    pub fn append_with_payload(
+        &self,
+        run: &str,
+        kind: RunEventKind,
+        stage: &str,
+        exit: Option<i32>,
+        mut payload: Value,
     ) -> Result<RunEvent, String> {
         let (seq, done) = self.head(run)?;
         let terminal = kind == RunEventKind::Terminal;
@@ -97,6 +109,13 @@ impl Journal {
         {
             return Err("无效进度状态转换".into());
         }
+        if let Some(code) = exit {
+            if let Some(obj) = payload.as_object_mut() {
+                obj.insert("exit_code".into(), json!(code));
+            } else {
+                payload = json!({"exit_code": code});
+            }
+        }
         let event = RunEvent {
             protocol: NegotiatedVersion(ProtocolVersion::v1()),
             run_id: run.into(),
@@ -104,7 +123,7 @@ impl Journal {
             stage: stage.into(),
             timestamp_utc: chrono::Utc::now().to_rfc3339(),
             event: kind,
-            payload: exit.map_or(json!({}), |code| json!({"exit_code":code})),
+            payload,
         };
         self.0
             .execute(

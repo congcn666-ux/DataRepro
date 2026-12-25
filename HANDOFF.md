@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d6-09-reduce-progress` 实现 [D6-09](docs/tasks/records/D6-09.md) 约简进度和候选明细（后端事件/成本/候选模型、前端曲线与筛选明细及窗口验证）。
+**下一步**　在 `feat/d6-09-reduce-progress` 完成 [D6-09](docs/tasks/records/D6-09.md) 前端约简进度曲线、候选筛选明细、Vitest 及窗口验证（Rust 后端 29 项测试与 Clippy 已通过）。
 
 ## 换模型先核对
 
