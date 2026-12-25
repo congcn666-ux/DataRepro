@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { dispatch, RunFeed } from "./progress";
 import {
   applyReduceEvent,
@@ -434,6 +434,14 @@ export function App() {
   const [confirmSensitive, setConfirmSensitive] = useState(false);
   const [localSummary, setLocalSummary] = useState<LocalReportSummary | null>(null);
   const [reportNotice, setReportNotice] = useState("");
+  const alertRef = useRef<HTMLParagraphElement | null>(null);
+
+  useEffect(() => {
+    if (error && alertRef.current) {
+      alertRef.current.focus();
+      alertRef.current.scrollIntoView?.({ block: "nearest" });
+    }
+  }, [error]);
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -787,7 +795,7 @@ export function App() {
       </svg>
       <h1>DataRepro</h1>
       <p role="status">{status}</p>
-      {error ? <p role="alert">{error}</p> : null}
+      {error ? <p role="alert" ref={alertRef} tabIndex={-1}>{error}</p> : null}
       <div className="actions">
         <button disabled={busy} onClick={() => run(async () => {
           await openAndLoad(await dispatch<ProjectMeta>("start_trial", {}), "试用");
@@ -1244,7 +1252,21 @@ export function App() {
                         });
                       }}
                     />
-                    {item.kind_label} · {item.key}{item.field ? ` · ${item.field}` : ""} · 左 {item.left_label} · 右 {item.right_label}
+                    {item.kind_label} · <code className="sku-token">{item.key}</code>
+                    {item.field ? ` · ${item.field}` : ""} · 左 {item.left_label} · 右 {item.right_label}
+                    <button
+                      type="button"
+                      className="copy-sku"
+                      disabled={busy}
+                      onClick={event => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        void (navigator.clipboard?.writeText(item.key).catch(() => undefined) ?? Promise.resolve());
+                        setDiffNotice(`已复制货号 ${item.key}`);
+                      }}
+                    >
+                      复制货号
+                    </button>
                   </label>
                 );
               })}
