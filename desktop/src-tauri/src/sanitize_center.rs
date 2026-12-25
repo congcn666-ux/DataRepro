@@ -230,8 +230,8 @@ fn preview_sanitize_selection(bridge: &mut Bridge, params: &Value) -> Result<Val
     reject_paths(params, "预演替换列不接受路径参数")?;
     let req: PreviewSelectionParams =
         serde_json::from_value(params.clone()).map_err(|_| "无效列选择预演参数")?;
-    let ctx = resolve_context(bridge, req.run_id)?
-        .ok_or("当前尚未冻结组合目标，无法预演脱敏替换列")?;
+    let ctx =
+        resolve_context(bridge, req.run_id)?.ok_or("当前尚未冻结组合目标，无法预演脱敏替换列")?;
     let preview = preview_sanitize_plan(
         &ctx.sample_path,
         &ctx.contract,
@@ -263,8 +263,8 @@ fn export_sanitized_copy(bridge: &mut Bridge, params: &Value) -> Result<Value, S
     if req.cancel {
         return Err("已取消脱敏导出，未写入或覆盖任何文件".into());
     }
-    let ctx = resolve_context(bridge, req.run_id)?
-        .ok_or("当前尚未冻结组合目标，无法执行脱敏副本导出")?;
+    let ctx =
+        resolve_context(bridge, req.run_id)?.ok_or("当前尚未冻结组合目标，无法执行脱敏副本导出")?;
 
     let slot = req.slot.as_deref().unwrap_or("sanitize_1");
     validate_identifier(slot, "导出槽位")?;
@@ -284,7 +284,9 @@ fn export_sanitized_copy(bridge: &mut Bridge, params: &Value) -> Result<Value, S
     let right_adapter = ctx
         .right_adapter
         .ok_or("缺少右侧受信适配器绑定，无法执行两轮重放复验")?;
-    let seed_path = ctx.seed_path.ok_or("缺少共用种子文件，无法执行两轮重放复验")?;
+    let seed_path = ctx
+        .seed_path
+        .ok_or("缺少共用种子文件，无法执行两轮重放复验")?;
 
     let work_root = std::env::temp_dir().join(format!(
         "datarepro-desktop-sanitize-{}",
@@ -358,6 +360,9 @@ mod tests {
 
     #[test]
     fn desktop_sanitize_center_preview_export_conflict_cancel_and_degrade() {
+        let _guard = crate::run_center::ADAPTER_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let root = std::env::temp_dir().join(format!("d7-04-desk-{}", uuid::Uuid::new_v4()));
         let user = root.join("localdata");
         std::fs::create_dir_all(&user).unwrap();
@@ -390,7 +395,12 @@ mod tests {
             .collect();
         assert_eq!(ids.len(), 2);
         for id in &ids {
-            exec(&mut bridge, "select_diff", json!({"diff_id": id, "selected": true})).unwrap();
+            exec(
+                &mut bridge,
+                "select_diff",
+                json!({"diff_id": id, "selected": true}),
+            )
+            .unwrap();
         }
         exec(&mut bridge, "start_replay", json!({})).unwrap();
 
@@ -420,10 +430,12 @@ mod tests {
             json!({"columns": ["product_name"]}),
         )
         .unwrap();
-        assert!(preview["preview"]["selection_preview"]["anonymization_disclaimer"]
-            .as_str()
-            .unwrap()
-            .contains("不能宣称已完全匿名"));
+        assert!(
+            preview["preview"]["selection_preview"]["anonymization_disclaimer"]
+                .as_str()
+                .unwrap()
+                .contains("不能宣称已完全匿名")
+        );
 
         let exported = exec(
             &mut bridge,
@@ -437,11 +449,13 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            exported["export"]["reproducible_copy_ready"],
-            true,
+            exported["export"]["reproducible_copy_ready"], true,
             "exported={exported:#}"
         );
-        assert_eq!(exported["export"]["attachment_scope"], "sanitized_copy_and_summary");
+        assert_eq!(
+            exported["export"]["attachment_scope"],
+            "sanitized_copy_and_summary"
+        );
         assert_eq!(exported["export"]["mapping_exported"], false);
         assert_eq!(exported["export"]["claims_full_anonymization"], false);
 
@@ -474,7 +488,12 @@ mod tests {
         assert!(cancelled.contains("已取消"), "{cancelled}");
 
         // 5. 禁用分享增强扩展后退化回不含样本的 V1 默认脱敏摘要
-        exec(&mut bridge, "toggle_share_extension", json!({"enabled": false})).unwrap();
+        exec(
+            &mut bridge,
+            "toggle_share_extension",
+            json!({"enabled": false}),
+        )
+        .unwrap();
         let degraded = exec(
             &mut bridge,
             "export_sanitized_copy",

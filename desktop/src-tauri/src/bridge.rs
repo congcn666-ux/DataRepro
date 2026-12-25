@@ -510,8 +510,11 @@ impl Bridge {
             | "toggle_share_extension" => {
                 let data =
                     crate::sanitize_center::handle(self, req.operation.as_str(), &req.params)?;
-                let mut response =
-                    CommandEnvelope::ok(req.operation.clone(), "已处理脱敏副本与分享增强请求", &data);
+                let mut response = CommandEnvelope::ok(
+                    req.operation.clone(),
+                    "已处理脱敏副本与分享增强请求",
+                    &data,
+                );
                 response.request_id.clone_from(&req.request_id);
                 Ok(response)
             }
