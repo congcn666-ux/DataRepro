@@ -1182,13 +1182,47 @@ const BACKEND_PHRASE_MAP_EN: Record<string, string> = {
   "未知": "Unknown",
   "无删行": "No rows removed",
   "部分完成": "Partial Completion",
+  "部分完成 · 候选次数预算耗尽": "Partial Completion · Candidate budget exhausted",
+  "部分完成 · 总时间预算耗尽": "Partial Completion · Time budget exhausted",
+  "约简运行中": "Reduction Running",
+  "约简失败": "Reduction Failed",
   "已取消（保留最后命中检查点）": "Cancelled (last hit checkpoint preserved)",
   "约简完成（已独立复验）": "Reduction Complete (independently verified)",
   "已独立复验": "Independently verified",
+  "尚未独立复验": "Not independently verified yet",
+  "未独立复验": "Not independently verified",
   "未独立复验（仅最后命中检查点，不宣称逐行最小）":
     "Not independently re-verified (last hit checkpoint only; 1-minimal not claimed)",
+  "未完成逐行复检，不能宣称逐行最小": "Row-wise 1-minimal recheck not completed; minimality not claimed",
+  "部分完成 · 候选次数预算耗尽，尚未执行独立两轮重放复验":
+    "Candidate budget exhausted; two-round independent replay verification not yet run",
+  "部分完成 · 总时间预算耗尽，尚未执行独立两轮重放复验":
+    "Time budget exhausted; two-round independent replay verification not yet run",
   "等待子进程回收，将保留最后命中检查点":
     "Waiting for subprocess cleanup; last hit checkpoint will be preserved",
+  "子进程已回收": "Subprocesses cleaned up",
+  "子进程已回收 · 已保留最后命中检查点": "Subprocesses cleaned up · Last hit checkpoint preserved",
+  "制品完整，可复跑": "Artifacts intact · Replayable",
+  "制品缺失，不可复跑": "Artifacts missing · Not replayable",
+  "制品缺失，不可复跑（仅可查看摘要）": "Artifacts missing · Not replayable (summary only)",
+  "快照模式，不可自动重放": "Snapshot mode · Auto-replay unavailable",
+  "离线快照模式，不可自动重放": "Offline snapshot mode · Auto-replay unavailable",
+  "敏感业务键（使用报告内临时编号 key_0001 等）":
+    "Sensitive business keys (replaced with report-scoped tokens such as key_0001)",
+  "字段原值（默认以 [MASKED] 遮盖）": "Raw field values (masked as [MASKED] by default)",
+  "本机绝对路径与原始外部日志": "Local absolute paths and raw external logs",
+  "原始输入附件与精简样本（默认不随报告导出）":
+    "Original input files and reduced samples (excluded from report exports by default)",
+  "默认导出仅包含脱敏后的离线 HTML 与 JSON 摘要，不含原附件与原值；若需包含字段原值须单独显式确认。":
+    "Default export includes only masked offline HTML & JSON summaries without source files or raw values. Including raw field values requires explicit confirmation.",
+  "缺失差异库制品": "Missing diff database artifact",
+  "目标已冻结，约简进度在后续任务展示": "Target frozen; ready to start reduction",
+  "直接来源": "Direct source",
+  "推断来源": "Inferred source",
+  "未知来源": "Unknown source",
+  "未命中，保留上一次最佳行集": "Miss — kept previous best row set",
+  "命中目标，缩小最佳行集": "Target hit — shrank best row set",
+  "命中目标": "Target hit",
   "无记录": "Missing record",
   "空值": "Null",
   "空串": "Empty string",
@@ -1211,6 +1245,18 @@ const BACKEND_PHRASE_MAP_EN: Record<string, string> = {
   "试用差异": "Trial Diff",
   "试用运行": "Trial Run",
   "试用案例与修复": "Trial Case & Fix",
+  "差异试用": "Diff Trial",
+  "案例试用": "Case Trial",
+  "运行试用": "Run Trial",
+  "快照差异试用": "Snapshot Diff Trial",
+  "歧义差异试用": "Ambiguity Diff Trial",
+  "有记录": "Record present",
+  "运行结束": "Run finished",
+  "直接证据": "Direct evidence",
+  "适配器提供来源映射": "Adapter provided source mapping",
+  "该侧没有对应记录": "No matching record on this side",
+  "两边提交有效且组合目标成立": "Both sides committed cleanly and the combined target matched",
+  "两边提交有效，但至少一项冻结条件不成立": "Both sides committed cleanly, but at least one frozen target condition did not match",
   "左": "Left",
   "右": "Right",
 };
@@ -1219,5 +1265,34 @@ export function translateBackendText(locale: Locale, text?: string | null): stri
   if (!text) return "";
   if (locale === "zh-CN") return text;
   if (BACKEND_PHRASE_MAP_EN[text]) return BACKEND_PHRASE_MAP_EN[text];
-  return text;
+  let out = text;
+  out = out.replace(/(\S+) 的 (\S+) 由 (\S+) 改为 (\S+)/g, "$1.$2 changed from $3 to $4");
+  out = out.replace(/(\S+) 缺失/g, "$1 missing");
+  out = out.replace(/(\S+) 新增/g, "$1 added");
+  out = out.replace(/ 且 /g, " AND ");
+  out = out.replace(/第 (\d+)–(\d+) 行/g, "rows $1–$2");
+  out = out.replace(/第 (\d+)-(\d+) 行/g, "rows $1-$2");
+  out = out.replace(/第 (\d+) 行/g, "row $1");
+  out = out.replace(/删除 (\d+) 行/g, "removed $1 row(s)");
+  out = out.replace(/剩余 (\d+) 行/g, "$1 row(s) retained");
+  out = out.replace(/目标条件全部命中/g, "all target conditions matched");
+  out = out.replace(/目标条件未全部命中/g, "not all target conditions matched");
+  out = out.replace(/适配器直接提供来源物理行/g, "Adapter reported direct source physical row");
+  out = out.replace(/按业务键精确匹配输入行/g, "Matched input row by exact business key");
+  out = out.replace(/右侧无记录，无对应输出行/g, "No output record on candidate side");
+  out = out.replace(/左侧无记录，无对应输出行/g, "No output record on baseline side");
+  out = out.replace(/差异数据库文件不存在，无法从历史记录复跑或重建差异列表/g, "Diff database file is missing; cannot replay or rebuild diffs from history");
+  out = out.replace(/已模拟差异制品缺失/g, "Simulated missing diff artifact");
+  out = out.replace(/^左 /g, "Left ");
+  out = out.replace(/；右 /g, "; Right ");
+  out = out.replace(/直接证据/g, "Direct evidence");
+  out = out.replace(/适配器提供来源映射/g, "Adapter provided source mapping");
+  out = out.replace(/该侧没有对应记录/g, "No matching record on this side");
+  out = out.replace(/两边提交有效且组合目标成立/g, "Both sides committed cleanly and the combined target matched");
+  out = out.replace(/两边提交有效，但至少一项冻结条件不成立/g, "Both sides committed cleanly, but at least one frozen target condition did not match");
+  out = out.replace(/已导出离线报告 (\S+)（默认遮盖，不含原附件与原值）/g, "Exported offline report $1 (masked by default, no attachments or raw values)");
+  out = out.replace(/有记录/g, "Record present");
+  out = out.replace(/未知/g, "Unknown");
+  out = out.replace(/无记录/g, "Missing record");
+  return out;
 }

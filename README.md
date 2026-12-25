@@ -33,13 +33,13 @@ English | [简体中文](README.zh-CN.md)
 ## Screenshots
 
 ### Difference Workbench & Target Selection
-![DataRepro Diff Workbench](docs/assets/workbench-diff.png)
+![DataRepro Diff Workbench](docs/assets/workbench-diff-en.png)
 
 ### Reduction Progress, Monotonic Convergence Curve & Budget Breakdown
-![DataRepro Reduction Progress](docs/assets/workbench-reduce.png)
+![DataRepro Reduction Progress](docs/assets/workbench-reduce-en.png)
 
 ### Offline Masked Report Export & Artifact Integrity Check
-![DataRepro Report Center](docs/assets/workbench-report.png)
+![DataRepro Report Center](docs/assets/workbench-report-en.png)
 
 ## Installation & Deployment
 

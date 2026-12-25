@@ -1609,7 +1609,7 @@ export function App() {
                   })}><IconDiff size={14} />{t.runOpenDiffBtn}</button>
                 ) : null}
               </div>
-              {runNotice ? <p role="note">{runNotice}</p> : null}
+              {runNotice ? <p role="note">{translateBackendText(locale, runNotice)}</p> : null}
             </section>
           ) : null}
 
@@ -1748,9 +1748,9 @@ export function App() {
                   <button className="btn-primary" disabled={busy || readonly} onClick={() => run(startReduceRun)}>{t.diffStartReduceBtn}</button>
                 </div>
               ) : null}
-              {diffPreview ? <p className="diff-preview">{diffPreview}</p> : null}
-              {diffEvidence ? <p className="diff-evidence">{diffEvidence}</p> : null}
-              {diffNotice ? <p role="note">{diffNotice}</p> : null}
+              {diffPreview ? <p className="diff-preview">{translateBackendText(locale, diffPreview)}</p> : null}
+              {diffEvidence ? <p className="diff-evidence">{translateBackendText(locale, diffEvidence)}</p> : null}
+              {diffNotice ? <p role="note">{translateBackendText(locale, diffNotice)}</p> : null}
             </section>
           ) : null}
 
@@ -1804,7 +1804,7 @@ export function App() {
               {reduceState.unverified_items?.length ? (
                 <ul className="reduce-unverified" aria-label={t.reduceUnverifiedAria}>
                   {reduceState.unverified_items.map(item => (
-                    <li key={item}>{t.reduceUnverifiedPrefix}{item}</li>
+                    <li key={item}>{t.reduceUnverifiedPrefix}{translateBackendText(locale, item)}</li>
                   ))}
                 </ul>
               ) : null}
@@ -1995,7 +1995,7 @@ export function App() {
                     {expandedSeq === item.seq ? (
                       <div className="candidate-detail">
                         <p>{t.reduceRemovedRanges(item.removed_ranges.map(r => translateBackendText(locale, r)).join(locale === "zh-CN" ? "、" : ", "))}</p>
-                        <p>{t.reduceJudgeReason(item.reason)}</p>
+                        <p>{t.reduceJudgeReason(translateBackendText(locale, item.reason))}</p>
                         <p>{t.reduceCostSource(item.from_cache, item.cost_ms)}</p>
                       </div>
                     ) : null}
@@ -2008,7 +2008,7 @@ export function App() {
                   <pre>{reduceSample.preview_lines.join("\n")}</pre>
                 </div>
               ) : null}
-              {reduceNotice ? <p role="note">{reduceNotice}</p> : null}
+              {reduceNotice ? <p role="note">{translateBackendText(locale, reduceNotice)}</p> : null}
             </section>
           ) : null}
 
@@ -2250,16 +2250,16 @@ export function App() {
                     )}
                   </p>
                   <p className="report-replay">{t.reportReplayLine(translateBackendText(locale, reportCenter.detail.replay_label))}</p>
-                  <p className="report-sensitive-warning">{reportCenter.detail.sensitive_attachment_warning}</p>
+                  <p className="report-sensitive-warning">{translateBackendText(locale, reportCenter.detail.sensitive_attachment_warning)}</p>
                   <ul className="report-masked" aria-label={t.reportMaskedAria}>
                     {reportCenter.detail.masked_items.map(item => (
-                      <li key={item}>{t.reportMaskedPrefix}{item}</li>
+                      <li key={item}>{t.reportMaskedPrefix}{translateBackendText(locale, item)}</li>
                     ))}
                   </ul>
                   {reportCenter.detail.missing_artifacts.length ? (
                     <ul className="report-missing" aria-label={t.reportMissingAria}>
                       {reportCenter.detail.missing_artifacts.map(item => (
-                        <li key={`${item.kind}-${item.id}`}>{item.label} · {item.detail}</li>
+                        <li key={`${item.kind}-${item.id}`}>{translateBackendText(locale, item.label)} · {translateBackendText(locale, item.detail)}</li>
                       ))}
                     </ul>
                   ) : null}
@@ -2394,7 +2394,7 @@ export function App() {
                   <p>{t.reportLocalSummaryDigest(localSummary.total_diff_items, localSummary.json_digest)}</p>
                 </div>
               ) : null}
-              {reportNotice ? <p role="note">{reportNotice}</p> : null}
+              {reportNotice ? <p role="note">{translateBackendText(locale, reportNotice)}</p> : null}
             </section>
           ) : null}
 
