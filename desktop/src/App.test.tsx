@@ -1378,3 +1378,114 @@ it("左侧工作流导航各项均可点击并自动打开对应面板", async (
   act(() => root.unmount());
   host.remove();
 });
+
+it("英文模式下所有面板与后端提示均完整英文呈现，无中文残留", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  mockNavigatorLocale("en-US", ["en-US", "en"]);
+  vi.mocked(dispatch).mockImplementation(async operation => {
+    if (operation === "start_trial")
+      return { project_id: "prj_trial", name: "试用示例", mode: "snapshot_only" };
+    if (operation === "query_history") return [];
+    if (operation === "load_rule_editor") return ruleEditor();
+    if (operation === "load_run_center")
+      return {
+        mode: "dual_import",
+        left: { alias: "sample-a", revision: 1, fingerprint: "sha256:a", reusable: false, block_reason: "版本被替换，阻止复用" },
+        right: null,
+        recycle: "没有活动任务",
+      };
+    if (operation === "list_reduce_runs") return { runs: [] };
+    if (operation === "load_case_library")
+      return {
+        cases: [{ case_id: "s1_case", valid: true, positive_count: 2, forbidden_count: 2 }],
+        candidates: [
+          { key: "defect_b", label: "缺陷版 B（sample-b）", alias: "sample-b", fingerprint: "sha256:b" },
+          { key: "fixed_c", label: "全修复 C（sample-c）", alias: "sample-c", fingerprint: "sha256:c" },
+        ],
+        original_available: false,
+        has_trial_original_backup: false,
+        missing_original_hint: "原件缺失或未绑定，请重新绑定原件；当前仍可执行精简样本快速验证",
+        can_save_verified: false,
+        readonly: false,
+      };
+    if (operation === "load_report_center")
+      return {
+        runs: [{
+          run_id: "run_1",
+          mode: "dual_import",
+          status: "completed",
+          outcome: "unapproved_differences",
+          baseline_label: "左",
+          candidate_label: "右",
+          total_diff_items: 2,
+          missing_count: 0,
+          replayable: true,
+          replay_label: "制品完整，可复跑",
+        }],
+        selected_run_id: "run_1",
+        detail: {
+          run_id: "run_1",
+          mode: "dual_import",
+          status: "completed",
+          outcome: "unapproved_differences",
+          total_diff_items: 2,
+          shown_diff_items: 2,
+          truncated: false,
+          unexecuted_steps: [],
+          limitations: [],
+          missing_artifacts: [],
+          has_missing_artifacts: false,
+          replayable: true,
+          replay_label: "制品完整，可复跑",
+          masked_items: ["敏感业务键（使用报告内临时编号 key_0001 等）", "字段原值（默认以 [MASKED] 遮盖）"],
+          sensitive_attachment_warning: "默认导出仅包含脱敏后的离线 HTML 与 JSON 摘要，不含原附件与原值；若需包含字段原值须单独显式确认。",
+        },
+        exported_reports: [],
+        trial: true,
+      };
+    if (operation === "load_sanitize_center")
+      return {
+        ready: false,
+        extension_enabled: true,
+        reason: "请先在差异工作台冻结目标并完成约简或准备双导入运行，再预览可替换列与脱敏副本导出。",
+        exports: [],
+        network_transmission_enabled: false,
+        claims_full_anonymization: false,
+      };
+    if (operation === "load_diff_workbench")
+      throw new Error("尚未完成比较，不能打开差异工作台");
+    throw new Error(operation);
+  });
+
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  act(() => root.render(<App />));
+
+  const trialBtn = [...host.querySelectorAll("button")].find(b => b.textContent === "Trial Sample");
+  await act(async () => { trialBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+
+  const clickNav = async (label: string) => {
+    const link = [...host.querySelectorAll(".sidebar-nav a")].find(a => a.textContent?.includes(label));
+    expect(link, `missing sidebar link: ${label}`).toBeTruthy();
+    await act(async () => { link?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  };
+
+  await clickNav("Run Center");
+  await clickNav("Reduction & Recovery");
+  await clickNav("Cases & Fix Check");
+  await clickNav("Reports & Export");
+  await clickNav("Sanitize & Share");
+  await clickNav("Diff Workbench");
+
+  // 断言整个打开后的工作台文本中不含任何残留中文字符
+  const visibleText = host.textContent ?? "";
+  expect(visibleText).toContain("Original input file is missing or unbound");
+  expect(visibleText).toContain("Freeze a diff target in Diff Workbench");
+  expect(visibleText).toContain("Cannot open Diff Workbench before a comparison run completes");
+  expect(visibleText).toContain("Defect Version B (sample-b)");
+  expect(visibleText).not.toMatch(/[\u4e00-\u9fff]/);
+
+  act(() => root.unmount());
+  host.remove();
+});

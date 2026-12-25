@@ -1173,35 +1173,253 @@ export const MESSAGES: Record<Locale, Messages> = {
 };
 
 const BACKEND_PHRASE_MAP_EN: Record<string, string> = {
+  // Common / Project / Mode / Trial
+  "试用示例": "Trial Sample",
+  "试用差异": "Trial Diff",
+  "试用运行": "Trial Run",
+  "试用案例与修复": "Trial Case & Fix",
+  "差异试用": "Diff Trial",
+  "案例试用": "Case Trial",
+  "案例修复试用": "Case Fix Trial",
+  "运行试用": "Run Trial",
+  "快照差异试用": "Snapshot Diff Trial",
+  "歧义差异试用": "Ambiguity Diff Trial",
+  "双导入": "Dual Import",
+  "双快照": "Dual Snapshot",
+  "规则草稿": "Rule Draft",
+  "只读回看": "Read-only review",
+  "打开规则编辑": "Opened Rule Editor",
+  "差异规则": "Diff Rules",
+  "运行规则": "Run Rules",
+  "S1 案例规则": "S1 Case Rules",
+  "S1 同步时间戳允许忽略": "S1 sync timestamp allowed to ignore",
+  "尚未打开项目": "No project opened",
+  "只读模式禁止写入": "Write operations are disabled in read-only mode",
+  "只有试用示例可直接登记内置输入": "Only Trial Sample can register built-in inputs directly",
+  "未知试用输入": "Unknown trial input",
+  "规则草稿必须是合法 JSON": "Rule draft must be valid JSON",
+  "引擎未返回规则影响预演": "Engine did not return a rule impact preview",
+  "无法访问所选目录": "Cannot access the selected directory",
+  "请选择项目目录": "Please select a project directory",
+  "未选择此目录": "This directory was not selected",
+  "所选目录已变更，请重新选择": "Selected directory changed; please pick it again",
+
+  // Inspect / Bridge / Progress
+  "不支持的分隔符": "Unsupported delimiter",
+  "无法访问所选文件": "Cannot access the selected file",
+  "请选择 CSV 或 XLSX 文件": "Please select a CSV or XLSX file",
+  "未选择此制品": "This artifact was not selected",
+  "所选制品已变更，请重新选择": "Selected artifact changed; please choose it again",
+  "未选择文件": "No file selected",
+  "记录损坏": "Corrupted progress record",
+  "检查尚未结束": "Inspection has not finished yet",
+  "没有可读取的检查结果": "No inspection result available",
+  "检查结果损坏": "Corrupted inspection result",
+  "命令响应不匹配": "Command response mismatch",
+  "进度序号或运行标识异常": "Invalid progress sequence or run ID",
+  "终态缺少有效退出码": "Terminal event missing valid exit code",
+  "进度页不连续": "Discontinuous progress page",
+  "终态与持久记录不符": "Terminal state does not match persisted journal",
+  "事件尚未持久化": "Event has not been persisted yet",
+  "未登记的桌面操作": "Unregistered desktop operation",
+
+  // Run Center
+  "无法访问所选程序": "Cannot access selected executable",
+  "请选择适配器程序": "Please select an adapter executable",
+  "无法读取所选程序名": "Cannot read selected executable name",
+  "未选择此程序": "This executable was not selected",
+  "所选程序已变更，请重新选择": "Selected executable changed; please select again",
+  "未选择程序": "No executable selected",
+  "未知运行侧": "Unknown run side",
+  "版本被替换，阻止复用": "Adapter binary replaced; reuse blocked",
+  "阻止复用": "Reuse blocked",
+  "尚未选择左侧适配器": "Left adapter not selected yet",
+  "尚未选择右侧适配器": "Right adapter not selected yet",
+  "尚未选择该侧适配器": "Adapter for this side not selected yet",
+  "尚未选择原始输入": "Original input file not selected yet",
+  "尚未选择种子": "Seed file not selected yet",
+  "快照项目不能执行双导入，请改走离线入口": "Snapshot projects cannot run dual import; use offline comparison instead",
+  "子进程已回收": "Subprocesses cleaned up",
+  "取消后子进程已回收，可以关闭窗口": "Subprocesses cleaned up after cancellation; window can be closed safely",
+  "尚未开始运行": "Run has not started yet",
+  "任务已结束，无需取消": "Task already finished; no cancellation needed",
+  "已请求取消，正在回收子进程": "Cancellation requested; cleaning up subprocesses",
+  "请改走双快照入口，导入两份结果表后比对": "Switch to Dual Snapshot mode to compare two exported tables directly",
+  "活动任务尚未结束，可等待完成或取消": "Active task is still running; wait for completion or cancel it",
+  "没有活动任务": "No active task",
+  "正在等待活动任务结束": "Waiting for active task to finish",
+  "任务已结束，可以关闭窗口": "Task finished; window can be closed safely",
+  "关闭确认只接受等待或取消": "Close confirmation accepts only wait or cancel",
+  "运行中": "Running",
+  "运行结束": "Run finished",
+
+  // Diff Workbench
   "缺失": "Missing",
   "新增": "Added",
   "修改": "Modified",
   "歧义组": "Ambiguous Group",
+  "左侧无效键": "Invalid Left Key",
+  "右侧无效键": "Invalid Right Key",
+  "允许变化": "Allowed Change",
+  "无记录": "Missing record",
+  "有记录": "Record present",
+  "空值": "Null",
+  "空串": "Empty string",
+  "零": "Zero",
+  "左": "Left",
+  "右": "Right",
+  "未知": "Unknown",
+  "直接证据": "Direct evidence",
+  "直接来源": "Direct source",
+  "推断": "Inferred",
+  "推断来源": "Inferred source",
+  "未知来源": "Unknown source",
+  "适配器提供来源映射": "Adapter provided source mapping",
+  "该侧没有对应记录": "No matching record on this side",
+  "快照中找不到该记录": "Record not found in snapshot",
+  "尚未冻结规则修订": "No frozen rule revision yet",
+  "尚未完成比较，不能打开差异工作台": "Cannot open Diff Workbench before a comparison run completes",
+  "差异项不存在": "Difference item does not exist",
+  "请先选择差异项": "Please select at least one difference item first",
+  "规则不能编译": "Rules failed to compile",
+  "请先选择可重放的差异项": "Please select replayable difference items first",
+  "歧义或不可比项不能启动重放": "Ambiguous or incomparable items cannot start replay",
+  "快照模式不能启动重放": "Snapshot mode cannot start replay",
+  "目标已冻结，约简进度在后续任务展示": "Target frozen; ready to start reduction",
+
+  // Reduce Progress & Recovery
   "命中": "Hit",
   "未命中": "Miss",
-  "未知": "Unknown",
   "无删行": "No rows removed",
+  "约简运行中": "Reduction Running",
+  "约简失败": "Reduction Failed",
   "部分完成": "Partial Completion",
   "部分完成 · 候选次数预算耗尽": "Partial Completion · Candidate budget exhausted",
   "部分完成 · 总时间预算耗尽": "Partial Completion · Time budget exhausted",
-  "约简运行中": "Reduction Running",
-  "约简失败": "Reduction Failed",
   "已取消（保留最后命中检查点）": "Cancelled (last hit checkpoint preserved)",
+  "已取消（重开已恢复最后命中检查点）": "Cancelled (last hit checkpoint recovered on reopen)",
+  "异常中断（已按持久事件恢复）": "Interrupted unexpectedly (recovered from persisted events)",
+  "异常中断（重开已按持久事件恢复）": "Interrupted unexpectedly (recovered from persisted events on reopen)",
   "约简完成（已独立复验）": "Reduction Complete (independently verified)",
+  "搜索结束（复验未确认稳定最小）": "Search Finished (verification did not confirm stable 1-minimal)",
   "已独立复验": "Independently verified",
+  "已独立复验 · 逐行最小且双轮稳定复现": "Independently verified · 1-minimal and stable across two replay rounds",
+  "已独立复验 · 未确认稳定最小": "Independently verified · Stable 1-minimal not confirmed",
   "尚未独立复验": "Not independently verified yet",
   "未独立复验": "Not independently verified",
   "未独立复验（仅最后命中检查点，不宣称逐行最小）":
     "Not independently re-verified (last hit checkpoint only; 1-minimal not claimed)",
+  "已重验父检查点命中，尚未完成独立最小复验":
+    "Parent checkpoint hit re-verified; final independent 1-minimal verification not yet run",
+  "尚未完成独立复验": "Independent verification not yet completed",
+  "尚未确认逐行最小性": "Row-wise 1-minimal property not yet confirmed",
+  "尚未完成独立两轮重放复验": "Two-round independent replay verification not yet completed",
   "未完成逐行复检，不能宣称逐行最小": "Row-wise 1-minimal recheck not completed; minimality not claimed",
+  "复验未确认稳定逐行最小": "Verification did not confirm stable 1-minimal sample",
+  "强制中断前未完成独立两轮重放复验": "Two-round independent replay verification did not finish before interruption",
+  "取消前未完成独立两轮重放复验": "Two-round independent replay verification did not finish before cancellation",
+  "异常中断前未完成独立两轮重放复验": "Two-round independent replay verification did not finish before unexpected interruption",
+  "子任务已重验父检查点，尚未完成最终逐行最小复验":
+    "Child task re-verified parent checkpoint; final 1-minimal verification not yet completed",
   "部分完成 · 候选次数预算耗尽，尚未执行独立两轮重放复验":
     "Candidate budget exhausted; two-round independent replay verification not yet run",
   "部分完成 · 总时间预算耗尽，尚未执行独立两轮重放复验":
     "Time budget exhausted; two-round independent replay verification not yet run",
   "等待子进程回收，将保留最后命中检查点":
     "Waiting for subprocess cleanup; last hit checkpoint will be preserved",
-  "子进程已回收": "Subprocesses cleaned up",
   "子进程已回收 · 已保留最后命中检查点": "Subprocesses cleaned up · Last hit checkpoint preserved",
+  "重开恢复 · 父运行只读保护 · 无活动子进程": "Recovered on reopen · Parent run read-only · No active subprocesses",
+  "重开恢复 · 无活动子进程 · 父运行只读保护": "Recovered on reopen · No active subprocesses · Parent run read-only",
+  "子任务已建立 · 父运行只读保护未改": "Child task created · Parent run read-only and unchanged",
+  "两边提交有效且组合目标成立": "Both sides committed cleanly and the combined target matched",
+  "两边提交有效，但至少一项冻结条件不成立": "Both sides committed cleanly, but at least one frozen target condition did not match",
+  "复用同作用域候选缓存判定": "Reused cached verdict for identical scoped candidate",
+  "命中冻结组合目标": "Matched all frozen target conditions",
+  "候选未触发全部冻结目标": "Candidate did not trigger all frozen target conditions",
+  "执行异常或超时，记为未知": "Execution error or timeout recorded as Unknown",
+  "未命中，保留上一次最佳行集": "Miss — kept previous best row set",
+  "命中目标，缩小最佳行集": "Target hit — shrank best row set",
+  "命中目标": "Target hit",
+  "已有正在执行的约简任务": "A reduction task is already running",
+  "快照模式不能启动约简": "Snapshot mode cannot start reduction",
+  "请先完成双导入比对并冻结差异目标": "Complete a dual-import comparison and freeze a diff target first",
+  "当前运行缺少重放入口": "Current run lacks a replay entry",
+  "请先在差异工作台选择差异并冻结重放目标": "Select differences and freeze a replay target in Diff Workbench first",
+  "当前会话缺少已登记的原始输入": "Current session has no registered original input file",
+  "当前会话缺少已登记的种子文件": "Current session has no registered seed file",
+  "请先绑定左侧适配器": "Please bind the left adapter first",
+  "请先绑定右侧适配器": "Please bind the right adapter first",
+  "原始输入没有可约简的数据行": "Original input has no data rows available to reduce",
+  "约简核验后原件摘要发生变化": "Original input digest changed after reduction verification",
+  "尚未启动约简任务": "No reduction task has been started yet",
+  "找不到指定的约简任务": "Specified reduction task not found",
+  "没有可取消的约简任务": "No active reduction task to cancel",
+  "找不到指定的历史约简记录": "Specified reduction history record not found",
+  "缺少可恢复的约简状态或检查点": "No recoverable reduction state or checkpoint found",
+  "父运行缺少已确认检查点，请回到原件重新约简": "Parent run has no confirmed checkpoint; restart reduction from the original input",
+  "恢复前请先绑定左侧适配器": "Bind the left adapter before resuming",
+  "恢复前请先绑定右侧适配器": "Bind the right adapter before resuming",
+  "恢复前请先绑定原始输入": "Bind the original input file before resuming",
+  "恢复前请先绑定种子文件": "Bind the seed file before resuming",
+  "找不到父比较运行标识": "Parent comparison run ID not found",
+  "找不到冻结目标，请回到原件重新约简": "Frozen target not found; restart reduction from the original input",
+  "父运行记录意外变化，已中止恢复": "Parent run record changed unexpectedly; resume aborted",
+  "运行尚未完成比较，不能约简": "Comparison run has not completed yet; cannot reduce",
+  "约简样本已失效，请重新打开任务": "Reduced sample reference expired; please reopen the task",
+
+  // Case Library & Fix Verification
+  "缺陷版 B（sample-b）": "Defect Version B (sample-b)",
+  "全修复 C（sample-c）": "Full Fix C (sample-c)",
+  "局部修复 C（sample-c-new-error）": "Partial Fix C (sample-c-new-error)",
+  "空导入 C（sample-c-empty）": "Empty Import C (sample-c-empty)",
+  "原件缺失或未绑定，请重新绑定原件；当前仍可执行精简样本快速验证":
+    "Original input file is missing or unbound. Please rebind it; quick minimal-sample verification remains available.",
+  "原件已移除，可先执行精简样本快速验证或重新绑定原件":
+    "Original input removed. You can still run quick minimal-sample verification or rebind the original file.",
+  "当前项目没有试用原件备份，请通过选择文件重新绑定":
+    "No trial original backup in this project; please rebind by choosing a local file.",
+  "试用原件备份已丢失": "Trial original backup is missing",
+  "原件缺失，已允许精简快速验证；重新绑定原件后可执行全量验证":
+    "Original input is missing; quick sample verification ran. Rebind the original file to run full verification.",
+  "原件缺失，全量未运行；请重新绑定原件以完成完整验证":
+    "Original input is missing; full-table verification was not executed. Rebind the original file to complete full verification.",
+  "未独立复验稳定的约简样本不能保存为正式回归案例":
+    "Only independently re-verified stable reduced samples can be saved as formal regression cases",
+  "缺少已登记的约简成品样本": "Missing registered reduced sample artifact",
+  "没有已独立复验的样本可供保存正式案例": "No independently verified sample available to save as a formal case",
+  "缺少基准适配器 A": "Missing baseline adapter A",
+  "缺少缺陷适配器 B": "Missing defect adapter B",
+  "缺少种子文件": "Missing seed file",
+  "只读项目不能登记候选适配器": "Cannot register candidate adapters in a read-only project",
+  "找不到指定的已发布案例": "Specified published case not found",
+  "找不到指定的候选修复版 C": "Specified candidate fix version C not found",
+  "完整回归通过": "Full Regression Pass",
+  "快速通过（全量未运行）": "Quick Pass (full table not executed)",
+  "快速通过": "Quick Pass",
+  "全量未运行（仅执行精简快速验证）": "Full table not executed (quick minimal-sample verification only)",
+  "全量对照通过": "Full-table comparison passed",
+  "原件缺失（全量未运行）": "Original file missing (full table not executed)",
+  "原件错用为精简样本": "Reduced sample mistakenly supplied as original file",
+  "原件错用为精简样本（未通过）": "Reduced sample mistakenly supplied as original file (Failed)",
+  "原问题仍在": "Original defect still reproduces",
+  "目标消失但正向预期失败": "Target defect gone, but positive expectations failed",
+  "精简样本出现额外变化": "Unexpected extra changes on minimal sample",
+  "独立规则失败": "Independent business rule assertion failed",
+  "提交未确认": "Commit unverified",
+  "执行失败": "Execution failed",
+  "全量执行失败": "Full-table execution failed",
+  "全量原问题仍在": "Original defect still reproduces on full table",
+  "两版同错": "Both versions failed independent assertions",
+  "全量发现新错误": "New regressions detected on full table",
+  "全量发现新错误（精简通过但原表失败）": "New regressions on full table (quick sample passed, full table failed)",
+  "全量正向预期失败": "Positive expectations failed on full table",
+  "全量独立规则失败": "Independent business rule assertions failed on full table",
+  "修复验证未通过": "Fix Verification Failed",
+  "未运行": "Not executed",
+
+  // Report Center
+  "可复跑": "Replayable",
+  "不可复跑": "Not replayable",
   "制品完整，可复跑": "Artifacts intact · Replayable",
   "制品缺失，不可复跑": "Artifacts missing · Not replayable",
   "制品缺失，不可复跑（仅可查看摘要）": "Artifacts missing · Not replayable (summary only)",
@@ -1215,51 +1433,86 @@ const BACKEND_PHRASE_MAP_EN: Record<string, string> = {
     "Original input files and reduced samples (excluded from report exports by default)",
   "默认导出仅包含脱敏后的离线 HTML 与 JSON 摘要，不含原附件与原值；若需包含字段原值须单独显式确认。":
     "Default export includes only masked offline HTML & JSON summaries without source files or raw values. Including raw field values requires explicit confirmation.",
+  "包含字段原值前必须显式确认敏感数据提示": "Explicit confirmation of sensitive data risk is required before including raw values",
+  "原件已被移除或不可访问，无法复跑": "Original file removed or inaccessible; cannot replay",
+  "仅保留运行清单摘要，无法展示完整明细或复跑": "Only run manifest summary remains; cannot show full details or replay",
+  "无法读取快照详情或复跑": "Cannot read snapshot details or replay",
+  "找不到已登记的导出报告": "Registered exported report not found",
+  "该导出不包含 JSON 摘要文件": "This export does not contain a JSON summary file",
+  "本地 JSON 报告文件已遗失": "Local JSON report file is missing",
+  "仅试用项目支持模拟缺失制品": "Simulating missing artifacts is only supported in trial projects",
+  "找不到该运行的比较清单": "Comparison manifest not found for this run",
+  "该运行没有差异库制品": "This run has no diff database artifact",
   "缺失差异库制品": "Missing diff database artifact",
-  "目标已冻结，约简进度在后续任务展示": "Target frozen; ready to start reduction",
-  "尚未完成比较，不能打开差异工作台": "Cannot open Diff Workbench before a comparison run completes",
-  "直接来源": "Direct source",
-  "推断来源": "Inferred source",
-  "未知来源": "Unknown source",
-  "未命中，保留上一次最佳行集": "Miss — kept previous best row set",
-  "命中目标，缩小最佳行集": "Target hit — shrank best row set",
-  "命中目标": "Target hit",
-  "无记录": "Missing record",
-  "空值": "Null",
-  "空串": "Empty string",
-  "零": "Zero",
-  "阻止复用": "Reuse blocked",
-  "可复跑": "Replayable",
-  "不可复跑": "Not replayable",
-  "完整回归通过": "Full Regression Pass",
-  "快速通过（全量未运行）": "Quick Pass (full table not executed)",
-  "快速通过": "Quick Pass",
-  "修复验证未通过": "Fix Verification Failed",
-  "未运行": "Not executed",
+
+  // Rules & XLSX Preflight
+  "比较契约必须至少声明一个规范字段": "Comparison contract must declare at least one canonical field",
+  "规范字段名不能为空": "Canonical field name cannot be empty",
+  "必须至少指定一个业务键字段": "At least one business key field must be specified",
+  "允许变化规则 rule_id 必须非空且唯一": "Allowed-change rule_id must be non-empty and unique",
+  "允许变化规则必须填写审批理由": "Allowed-change rule must include an approval reason",
+  "独立断言 rule_id 必须非空且唯一": "Independent assertion rule_id must be non-empty and unique",
+  "唯一性断言至少包含一个字段": "Uniqueness assertion must include at least one field",
+  "区间断言必须至少提供 min 或 max": "Range assertion must provide at least min or max",
+  "枚举断言必须至少包含一个允许值": "Enum assertion must include at least one allowed value",
+  "源列名不能为空": "Source column name cannot be empty",
+  "工作表为空，缺少首行表头": "Worksheet is empty and missing a header row",
+  "读取被用户取消": "Read operation cancelled by user",
+
+  // Sanitize Center & Policy & Export & Verify
+  "请先在差异工作台冻结目标并完成约简或准备双导入运行，再预览可替换列与脱敏副本导出。":
+    "Freeze a diff target in Diff Workbench and finish reduction (or prepare a dual-import run) before previewing replaceable columns and sanitized copy export.",
+  "未找到已登记的样本文件，请先完成比对与目标冻结":
+    "No registered sample file found; complete a comparison and freeze a target first",
+  "当前尚未冻结组合目标，无法预演脱敏替换列":
+    "No frozen target conjunction yet; cannot preview sanitized replacement columns",
+  "已取消脱敏导出，未写入或覆盖任何文件": "Sanitized export cancelled; no files were written or overwritten",
+  "操作已取消，未写入或覆盖任何文件": "Operation cancelled; no files were written or overwritten",
+  "当前尚未冻结组合目标，无法执行脱敏副本导出":
+    "No frozen target conjunction yet; cannot export sanitized copy",
+  "缺少左侧受信适配器绑定，无法执行两轮重放复验":
+    "Missing left trusted adapter binding; cannot run two-round replay re-verification",
+  "缺少右侧受信适配器绑定，无法执行两轮重放复验":
+    "Missing right trusted adapter binding; cannot run two-round replay re-verification",
+  "缺少共用种子文件，无法执行两轮重放复验":
+    "Missing shared seed file; cannot run two-round replay re-verification",
+  "业务键原值（用于对齐和复现，未替换）": "Original business key values (kept for alignment and reproduction)",
+  "目标差异字段原值（用于复现判定，未替换）": "Original target diff field values (kept for reproduction verdict)",
+  "规则或模板依赖字段（参与断言/容差/预期，未替换）": "Rule/template-dependent fields (kept for assertions, tolerances, or expectations)",
+  "未选中的可替换文本/描述/元数据列": "Unselected replaceable text / description / metadata columns",
+  "未映射的未知列（依赖不明，保持原样）": "Unmapped unknown columns (dependencies uncertain; kept unchanged)",
+  "未知列未受契约建模，擅自替换可能破坏导入器隐式分支或校验，默认禁止替换":
+    "Unknown columns are not modeled in the contract; replacing them may break hidden importer branches or checks and is blocked by default",
+  "规范字段缺少类型定义，依赖关系不明确，禁止替换":
+    "Canonical field lacks a type definition; dependencies are unclear and replacement is blocked",
+  "非业务键、非目标字段且无规则/模板依赖，可由用户显式勾选后生成替代副本并重新验证":
+    "Not a business key, target field, or rule/template dependency; may be explicitly selected for consistent replacement and re-verification",
+  "未选择任何可替换列": "No replaceable columns selected",
+  "必须由用户显式指定至少一个可替换列，禁止空操作或隐式全选":
+    "At least one replaceable column must be explicitly selected (no-op and implicit select-all are forbidden)",
+  "未知列名无法核对依赖关系，已拒绝替换": "Unknown column name cannot be checked for dependencies; replacement rejected",
+  "未映射未知列，保持原样以防破坏隐式逻辑": "Unmapped unknown column kept unchanged to avoid breaking implicit logic",
+  "属于可替换列但用户本次未勾选，副本中仍保留原值": "Replaceable column not selected for this export; original values remain in the copy",
   "可重放有效副本": "Verified Reproducible Copy",
   "不可用副本": "Unusable Copy",
   "仅摘要": "Summary only",
   "摘要 + 脱敏副本": "Summary + Sanitized Copy",
-  "双导入": "Dual Import",
-  "双快照": "Dual Snapshot",
-  "试用示例": "Trial Sample",
-  "试用差异": "Trial Diff",
-  "试用运行": "Trial Run",
-  "试用案例与修复": "Trial Case & Fix",
-  "差异试用": "Diff Trial",
-  "案例试用": "Case Trial",
-  "运行试用": "Run Trial",
-  "快照差异试用": "Snapshot Diff Trial",
-  "歧义差异试用": "Ambiguity Diff Trial",
-  "有记录": "Record present",
-  "运行结束": "Run finished",
-  "直接证据": "Direct evidence",
-  "适配器提供来源映射": "Adapter provided source mapping",
-  "该侧没有对应记录": "No matching record on this side",
-  "两边提交有效且组合目标成立": "Both sides committed cleanly and the combined target matched",
-  "两边提交有效，但至少一项冻结条件不成立": "Both sides committed cleanly, but at least one frozen target condition did not match",
-  "左": "Left",
-  "右": "Right",
+  "分享增强扩展已禁用：仅导出 V1 默认脱敏摘要（不含样本与原值）":
+    "Sharing extension disabled: exported V1 masked summary only (no sample or raw values)",
+  "M4 样本替换扩展未启用，已退化为 V1 默认脱敏摘要导出":
+    "M4 sanitization extension disabled; degraded to V1 default masked summary export",
+  "可重放有效副本（两轮全新工作区重放稳定命中，已随本次独立导出）":
+    "Verified reproducible copy (stable hit across two clean workspace replays; exported)",
+  "可重放有效副本（两轮稳定命中；本次仅导出无样本摘要报告）":
+    "Verified reproducible copy (stable across two replays; summary-only export requested)",
+  "不可用副本（替换后目标不再复现，已禁止作为可复现副本导出，原样本保持不变）":
+    "Unusable copy (target no longer reproduces after replacement; export blocked, original sample unchanged)",
+  "不可用副本（替换后执行异常或超时，已禁止作为可复现副本导出，原样本保持不变）":
+    "Unusable copy (execution error or timeout after replacement; export blocked, original sample unchanged)",
+  "不可用副本（两轮重放出现漂移，已禁止作为可复现副本导出，原样本保持不变）":
+    "Unusable copy (replay drift detected between rounds; export blocked, original sample unchanged)",
+  "导出摘要检测到本机绝对路径，已阻止输出": "Local absolute path detected in export summary; output blocked",
+  "复验后原样本摘要发生变化，拒绝登记有效副本": "Original sample digest changed after re-verification; copy registration rejected",
 };
 
 export function translateBackendText(locale: Locale, text?: string | null): string {
@@ -1267,6 +1520,66 @@ export function translateBackendText(locale: Locale, text?: string | null): stri
   if (locale === "zh-CN") return text;
   if (BACKEND_PHRASE_MAP_EN[text]) return BACKEND_PHRASE_MAP_EN[text];
   let out = text;
+  out = out.replace(/^不支持的比较契约协议版本 (\S+)，当前仅支持 1$/g,
+    "Unsupported comparison contract protocol version $1 (only version 1 is supported)");
+  out = out.replace(/^规范字段 `([^`]+)` 重复声明$/g, "Canonical field `$1` is declared more than once");
+  out = out.replace(/^日期\/时间字段 `([^`]+)` 必须显式声明 date_format，禁止按本机区域猜测$/g,
+    "Date/time field `$1` must explicitly declare date_format; locale guessing is forbidden");
+  out = out.replace(/^十进制容差 `([^`]+)` 必须为非负合法十进制字符串$/g,
+    "Decimal tolerance `$1` must be a valid non-negative decimal string");
+  out = out.replace(/^业务键字段 `([^`]+)` 重复声明$/g, "Business key field `$1` is declared more than once");
+  out = out.replace(/^业务键字段 `([^`]+)` 未在 fields 中声明$/g, "Business key field `$1` is not declared in fields");
+  out = out.replace(/^业务键字段 `([^`]+)` 缺少左侧输出映射$/g, "Business key field `$1` is missing a left output mapping");
+  out = out.replace(/^业务键字段 `([^`]+)` 缺少右侧输出映射$/g, "Business key field `$1` is missing a right output mapping");
+  out = out.replace(/^业务键字段 `([^`]+)` 禁止使用容差或模糊匹配$/g, "Business key field `$1` cannot use tolerance or fuzzy matching");
+  out = out.replace(/^忽略字段 `([^`]+)` 未在 fields 中声明$/g, "Ignored field `$1` is not declared in fields");
+  out = out.replace(/^禁止忽略业务键字段 `([^`]+)`$/g, "Business key field `$1` cannot be ignored");
+  out = out.replace(/^禁止忽略受保护的约简目标字段 `([^`]+)`$/g, "Protected reduction target field `$1` cannot be ignored");
+  out = out.replace(/^忽略字段 `([^`]+)` 必须填写原因$/g, "Ignored field `$1` must include a reason");
+  out = out.replace(/^允许变化字段 `([^`]+)` 未在 fields 中声明$/g, "Allowed-change field `$1` is not declared in fields");
+  out = out.replace(/^业务键字段 `([^`]+)` 不允许配置为允许变更$/g, "Business key field `$1` cannot be configured as an allowed change");
+  out = out.replace(/^映射目标规范名 `([^`]+)` 未在 fields 中声明$/g, "Mapped canonical field `$1` is not declared in fields");
+  out = out.replace(/^断言引用的字段 `([^`]+)` 未在 fields 中声明$/g, "Field `$1` referenced by assertion is not declared in fields");
+  out = out.replace(/^XLSX 预检未通过，阻断读取（共 (\d+) 项阻断）$/g, "XLSX preflight failed; read blocked ($1 blocker(s))");
+  out = out.replace(/^表头第 (\d+) 列名称为空$/g, "Header column #$1 has an empty name");
+  out = out.replace(/^表头存在重复列名 `([^`]+)`（第 (\d+) 列）$/g, "Duplicate header column `$1` (column #$2)");
+  out = out.replace(/^缺陷版 B（(.+)）$/g, "Defect Version B ($1)");
+  out = out.replace(/^冲突规则不能运行：(.+)$/g, "Conflicting rules cannot run: $1");
+  out = out.replace(/^样本未满足正式案例条件：(.+)$/g, "Sample does not meet formal case criteria: $1");
+  out = out.replace(/^所选列被依赖保护拦截：(.+)$/g, "Selected column blocked by dependency protection: $1");
+  out = out.replace(/^禁止替换：(.+)；修改该列会导致目标无法对齐、断言失效或复现结论失真$/g,
+    "Replacement blocked: $1; modifying this column would break alignment, assertions, or reproduction fidelity");
+  out = out.replace(/`([^`]+)` 是比较契约业务键，用于跨版本对齐与目标匹配/g,
+    "`$1` is a contract business key used for cross-version alignment and target matching");
+  out = out.replace(/`([^`]+)` 是当前冻结差异目标的直接比对字段/g,
+    "`$1` is directly compared by the frozen difference target");
+  out = out.replace(/`([^`]+)` 已列入契约受保护目标依赖字段/g,
+    "`$1` is listed as a contract-protected target dependency");
+  out = out.replace(/`([^`]+)` 被允许变化规则引用，替换可能改变审批匹配结果/g,
+    "`$1` is referenced by an allowed-change rule; replacing it may alter approval matching");
+  out = out.replace(/`([^`]+)` 被独立业务断言（([^）]+)）直接或间接依赖/g,
+    "`$1` is directly or indirectly used by independent business assertion ($2)");
+  out = out.replace(/`([^`]+)` 被模板 `([^`]+)` 列为必需依赖字段/g,
+    "`$1` is required by template `$2`");
+  out = out.replace(/输入列 `([^`]+)` 未出现在比较契约 input_mapping 中，无法确认导入器是否隐式依赖/g,
+    "Input column `$1` is not in contract input_mapping; implicit importer dependencies cannot be verified");
+  out = out.replace(/输入列 `([^`]+)` 被模板 `([^`]+)` 锁定为必需列，替换会破坏复现或正向预期/g,
+    "Input column `$1` is locked as required by template `$2`; replacing it would break reproduction or expectations");
+  out = out.replace(/映射到的规范字段 `([^`]+)` 未在契约 fields 中定义/g,
+    "Mapped canonical field `$1` is not defined in contract fields");
+  out = out.replace(/输入表头中不存在列 `([^`]+)`/g, "Column `$1` does not exist in the input header");
+  out = out.replace(/^缺失原始输入附件（([^）]+)）$/g, "Missing original input artifact ($1)");
+  out = out.replace(/^缺失差异库制品（([^）]+)）$/g, "Missing diff database artifact ($1)");
+  out = out.replace(/^缺失快照库制品（([^）]+)）$/g, "Missing snapshot database artifact ($1)");
+  out = out.replace(/^目标报告文件已存在，拒绝覆盖以保护历史原件: (.+)$/g,
+    "Target report file already exists; overwrite blocked to protect historical artifacts: $1");
+  out = out.replace(/^目标导出文件已存在，拒绝覆盖: (.+)$/g,
+    "Target export file already exists; overwrite blocked: $1");
+  out = out.replace(/^已从父任务 (\S+) 核验恢复子任务（父运行只读未改）$/g,
+    "Verified and created resumed child run from parent $1 (parent run read-only and unchanged)");
+  out = out.replace(/^执行异常记未知：(.+)$/g, "Execution error recorded as Unknown: $1");
+  out = out.replace(/^差异项 `([^`]+)` 不存在$/g, "Difference item `$1` does not exist");
+  out = out.replace(/^无效的(.+)$/g, "Invalid $1");
   out = out.replace(/(\S+) 的 (\S+) 由 (\S+) 改为 (\S+)/g, "$1.$2 changed from $3 to $4");
   out = out.replace(/(\S+) 缺失/g, "$1 missing");
   out = out.replace(/(\S+) 新增/g, "$1 added");
@@ -1291,7 +1604,34 @@ export function translateBackendText(locale: Locale, text?: string | null): stri
   out = out.replace(/该侧没有对应记录/g, "No matching record on this side");
   out = out.replace(/两边提交有效且组合目标成立/g, "Both sides committed cleanly and the combined target matched");
   out = out.replace(/两边提交有效，但至少一项冻结条件不成立/g, "Both sides committed cleanly, but at least one frozen target condition did not match");
-  out = out.replace(/已导出离线报告 (\S+)（默认遮盖，不含原附件与原值）/g, "Exported offline report $1 (masked by default, no attachments or raw values)");
+  out = out.replace(/^已重新绑定原件 (.+)$/g, "Rebound original file $1");
+  out = out.replace(/^已重新绑定 (.+)$/g, "Rebound input $1");
+  out = out.replace(/^已复制货号 (.+)$/g, "Copied key $1");
+  out = out.replace(/^已复制 (\S+)，需重选 (\d+) 个附件$/g, "Cloned $1; $2 input file(s) need rebinding");
+  out = out.replace(/^已复制 (\S+)，历史未改$/g, "Cloned $1; historical run unchanged");
+  out = out.replace(/^已归档所选运行$/g, "Selected run archived");
+  out = out.replace(/^归档预览不删除文件$/g, "Archive preview deletes no files");
+  out = out.replace(/^已保留规则草稿$/g, "Rule draft saved");
+  out = out.replace(/^规则可以运行$/g, "Rules validated and ready to run");
+  out = out.replace(/^已保存修订 (\d+)$/g, "Saved revision $1");
+  out = out.replace(/^已回看修订 (\d+)$/g, "Viewing revision $1");
+  out = out.replace(/^已回到草稿，保存将新建修订$/g, "Returned to draft; saving will create a new revision");
+  out = out.replace(/^两侧指纹可复用$/g, "Both adapter fingerprints verified and reusable");
+  out = out.replace(/^已保存已复验案例 (\S+)（正向预期 (\d+) 项，缺陷版反证通过）$/g,
+    "Saved verified case $1 ($2 positive expectation(s), defect reverse-check passed)");
+  out = out.replace(/^精简验证完成：(.+)$/g, "Quick verification complete: $1");
+  out = out.replace(/^修复对照完成：(.+)$/g, "Fix verification complete: $1");
+  out = out.replace(/^已选择外部导出目录 (.+)$/g, "Selected external export folder $1");
+  out = out.replace(/^已启用 M4 样本脱敏替换扩展$/g, "Enabled M4 sanitized copy sharing extension");
+  out = out.replace(/^已禁用分享增强扩展：将退化为不含样本的 V1 默认脱敏摘要$/g,
+    "Disabled sharing extension: exports will degrade to V1 summary without sample");
+  out = out.replace(/^已预演替换 (.+)，请复核剩余敏感类别$/g, "Previewed replacement for $1; review remaining sensitive categories");
+  out = out.replace(/^已建立恢复子任务 (\S+)（保留 (\d+) 行 · 父运行未改）$/g,
+    "Created resumed child run $1 ($2 retained rows · parent unchanged)");
+  out = out.replace(/^已导出离线报告 (\S+)（默认遮盖，不含原附件与原值）$/g,
+    "Exported offline report $1 (masked by default, no attachments or raw values)");
+  out = out.replace(/^已导出离线报告 (\S+)（含显式确认原值）$/g,
+    "Exported offline report $1 (includes confirmed raw values)");
   out = out.replace(/有记录/g, "Record present");
   out = out.replace(/未知/g, "Unknown");
   out = out.replace(/无记录/g, "Missing record");
