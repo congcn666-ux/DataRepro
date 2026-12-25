@@ -1,60 +1,191 @@
+<div align="center">
+
 # DataRepro
 
-**面向结构化数据导入的跨版本结果比对与故障样本自动约简系统**
+**Cross-Version Data Diff, Automated Delta-Debugging Input Reduction & Regression Verification Workbench for CSV / Excel Importers**
 
-Windows 本地优先 · 开发中 · [离线比对验收](docs/tasks/records/D2-12.md) · [本机适配器登记](docs/features/F05.md#命令行登记)
+English | [简体中文](README.zh-CN.md)
 
-> 同一份 Excel，两个版本都提示导入成功，为什么库存却少了一条？DataRepro 先找出写入差异，再删去与指定问题无关的输入行，最后用保留下来的样本验证修复。
+[![Release](https://img.shields.io/github/v/release/congcn666-ux/DataRepro?include_prereleases&style=flat-square&color=1D4ED8)](https://github.com/congcn666-ux/DataRepro/releases)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-047857?style=flat-square)](LICENSE-MIT)
+[![Platform: Windows x64](https://img.shields.io/badge/Platform-Windows%20x64-0F172A?style=flat-square)](#installation--deployment)
+[![Rust](https://img.shields.io/badge/Rust-1.80%2B-B45309?style=flat-square)](Cargo.toml)
+[![Tauri 2](https://img.shields.io/badge/Desktop-Tauri%202%20%2B%20React-0369A1?style=flat-square)](desktop/package.json)
 
-## 开发与接手入口
+</div>
 
-换模型时先读 [HANDOFF.md 接手现场](HANDOFF.md)。按开发顺序查看 [86 项开发总清单](docs/tasks/progress.md)。首次从 [D0-01](docs/tasks/D0.md#d0-01) 开始。已有在途任务时先看 [单 Agent 接力与 Git 规则](docs/tasks/handoff.md) 和对应任务记录。按功能、验收样例或端到端编号查找任务，可使用 [验收追踪表](docs/tasks/coverage.md)。
+---
 
-## 两分钟读懂项目
+> **The problem DataRepro solves:** You feed the exact same 1,000-row Excel/CSV file into Importer v1 and Importer v2. Both exit with "Import succeeded", yet inventory is short by one SKU and totals drifted. **DataRepro** pins down the exact business-key and field-level differences, automatically reduces the input file down to the minimal rows that still reproduce the bug (e.g. from 1,000 rows to 2 rows), verifies your fix on both the minimal case and the full original table, and exports masked offline reports or re-verified sanitized copies—100% locally with zero cloud dependency.
 
-| 谁在用 | 手上有什么 | 可以拿到什么 |
-|---|---|---|
-| 实施、测试人员 | 两份相同口径的结果表 | 业务键和字段级差异，独立规则失败，离线报告 |
-| 导入功能开发者 | 原始输入、可重放的两个版本、可重置的测试数据 | 触发指定差异的精简附件、对应原行号、复验记录 |
-| 修复与发布负责人 | 已验证案例、修复版和原件 | 小样本与全量复测结论，可用于持续集成的结果 |
+## Key Capabilities
 
-首个演示以文本货号 123 和 00123 为例。错误的数字转换让第二行覆盖第一行。先前的合成实验从 1,000 行缩到 2 行，完整产品仍需重新测试。只有两份导出结果时可以查差异，不能自动证明是哪几行输入造成的。
+| Capability | What You Get |
+|---|---|
+| **Strict CSV & Pure-Value XLSX Intake** | Preserves exact bytes, physical line ranges, leading zeros (`00123` vs `123`), decimal precision, and four empty/zero semantics (`missing` / `null` / `""` / `0`). Blocks unsupported XLSX formulas, macros, and external links before execution. |
+| **Declarative Comparison Contracts** | Versioned, immutable rule revisions for column mappings, composite business keys, decimal rounding & tolerance, allowed changes, ignored fields, and independent business assertions (catches when *both* versions write bad data). |
+| **Dual-Snapshot & Dual-Import Modes** | Compare two exported tables offline (**Snapshot Mode**), or run two trusted importer executables side-by-side in isolated workspaces with shared seeds, commit verification, timeouts, and process-tree cleanup (**Dual-Import Mode**). |
+| **Delta-Debugging Fault Reduction** | Freeze a conjunction of target differences and shrink the input via budgeted chunk reduction (`chunk`), rowwise search (`rowwise`), or affected-key prescreening with automatic full-table fallback (`prescreen_chunk`), followed by 1-minimal row recheck and two-round disk replay stability verification. |
+| **Portable Regression Case & Fix Verification** | Package verified minimal samples with positive expectations and forbidden regressions (relative paths & aliases only). Separately report **Quick Pass** (minimal sample) vs **Full Regression Pass** (full original input + new error detection). |
+| **Masked Offline Reports & Sanitized Copy Sharing** | Export self-contained HTML & JSON reports with business keys and raw values masked by default (no attachments or local absolute paths). Optionally replace non-key, non-dependent columns with consistent per-sample placeholders, strip workbook metadata, and re-verify across two clean workspaces before export. |
+| **Desktop Workbench + Scriptable CLI** | Shared Rust engine across a Windows desktop UI (Tauri 2 + React) and standalone CLI (`datarepro`) with structured `--json` / `--events` output and CI-ready exit codes (`0`–`4`). |
 
-## 阅读路径
+## Screenshots
 
-1. [产品需求与范围](docs/01.md)　目标用户、首版边界、功能与非功能要求。
-2. [技术选型与决策](docs/02.md)　Tauri 2、React、Rust、SQLite 的选择与验证边界。
-3. [系统架构与运行流程](docs/03.md)　模块、进程、状态、数据隔离和中断恢复。
-4. [数据模型与接口契约](docs/04.md)　实体关系、字段语义、适配器协议、消息与退出码。
-5. [桌面交互与用户流程](docs/05.md)　首次试用、页面、差异工作台草图和异常交互。
-6. [测试验收与实验设计](docs/06.md)　端到端用例、独立预期、算法基准和试点标准。
-7. [实施路线与任务清单](docs/07.md)　从离线比对到完整桌面版的任务顺序和交付条件。
+### Difference Workbench & Target Selection
+![DataRepro Diff Workbench](docs/assets/workbench-diff.png)
 
-## 16 份功能实现规格
+### Reduction Progress, Monotonic Convergence Curve & Budget Breakdown
+![DataRepro Reduction Progress](docs/assets/workbench-reduce.png)
 
-每份说明都包含场景、前置依赖、输入输出、实现步骤、异常处理和可验证的验收样例。首次交付指该功能开始可用的阶段，跨阶段工作见[实施路线](docs/07.md)。
+### Offline Masked Report Export & Artifact Integrity Check
+![DataRepro Report Center](docs/assets/workbench-report.png)
 
-| 功能说明 | 阶段 | 用户得到的结果 |
-|---|---|---|
-| [F01 项目与任务管理](docs/features/F01.md) | M1 | 建项目、冻结修订、复制运行和恢复历史 |
-| [F02 XLSX 与 CSV 读取](docs/features/F02.md) | M1 | 保留输入语义与原行号，拦截不支持对象 |
-| [F03 结构与类型分析](docs/features/F03.md) | M1 | 预览、全量统计、风险与映射候选 |
-| [F04 业务规则与比较契约](docs/features/F04.md) | M1 | 把业务口径变成可重复的判定条件 |
-| [F05 导入器接入与版本冻结](docs/features/F05.md) | M1 | 连接双版本真实导入器或使用结果表 |
-| [F06 隔离执行与资源控制](docs/features/F06.md) | M1 | 独立种子、超时、取消和进程回收 |
-| [F07 结果快照与质量检查](docs/features/F07.md) | M1 | 只接受完整结果，保留重复组 |
-| [F08 跨版本差异分析](docs/features/F08.md) | M1 | 解释每个键和字段的变化 |
-| [F09 异常追踪与目标选择](docs/features/F09.md) | M2 | 选择真实需要复现的组合条件 |
-| [F10 故障输入自动约简](docs/features/F10.md) | M2 | 保持差异，删除无关输入行 |
-| [F11 约简进度与过程回看](docs/features/F11.md) | M3 | 查看候选、预算和验证程度 |
-| [F12 样本脱敏与重新验证](docs/features/F12.md) | M4 | 可选替换字段，重新验证复现能力 |
-| [F13 回归用例生成](docs/features/F13.md) | M2 | 把问题固化成可重跑的案例包 |
-| [F14 修复验证](docs/features/F14.md) | M2 | 区分原问题消失与完整修复 |
-| [F15 历史记录与报告导出](docs/features/F15.md) | M1 | 查看证据，导出不带原值的摘要 |
-| [F16 命令行与持续集成](docs/features/F16.md) | M1 | 共用 CLI、桌面和自动化判定 |
+## Installation & Deployment
 
-## 交付边界
+DataRepro runs **100% offline**—no cloud APIs, no telemetry, no external database server, and no runtime prerequisites (Rust, Node.js, Python, or Java are not required for end users).
 
-M1 交付命令行比对，M2 加入自动定位与修复复验，M3 形成 Windows 桌面 V1，M4 再支持样本内容替换。业务逻辑集中在离线引擎，桌面和命令行共用。运行时不要求大模型、云服务或付费接口。
+### Option 1: Windows x64 Offline Installer (Recommended)
 
-“已复现”说明指定差异再次出现。“逐行不可再删”说明在当前样本中再删任一行都会丢失目标。“完整回归通过”还需要修复版在精简表、原表和独立业务规则上都符合预期。这三个结论必须分别展示。
+Download the latest artifacts from [GitHub Releases](https://github.com/congcn666-ux/DataRepro/releases):
+
+- `DataRepro_0.1.0_x64-setup.exe` — NSIS offline installer bundling the desktop app, Microsoft Edge WebView2 x64 offline installer, built-in sample adapters, and licenses.
+- `datarepro-cli-x64.exe` — Standalone CLI executable (no WebView2 required).
+- `SHA256SUMS.txt` — SHA-256 verification checksums.
+
+```powershell
+# Verify checksum
+Get-FileHash .\DataRepro_0.1.0_x64-setup.exe -Algorithm SHA256
+
+# Interactive install: double-click the installer (supports non-ASCII / Chinese paths)
+# Silent install / in-place upgrade (preserves user projects and history):
+.\DataRepro_0.1.0_x64-setup.exe /S /D=C:\Tools\DataRepro
+
+# Silent uninstall (preserves user projects and %LOCALAPPDATA%\com.congcn.datarepro):
+C:\Tools\DataRepro\uninstall.exe /S
+```
+
+### Option 2: Standalone CLI Deployment
+
+Copy `datarepro-cli-x64.exe` into any directory on your `PATH` (or run it directly in CI/CD pipelines):
+
+```powershell
+.\datarepro-cli-x64.exe version --json
+```
+
+### Option 3: Build from Source
+
+**Prerequisites:**
+- Rust toolchain `1.80+` (`rustfmt`, `clippy`)
+- Node.js `20+` / `24+` and npm (for the Tauri desktop frontend)
+- Windows 10/11 x64 with MSVC Build Tools (for Windows desktop bundling)
+
+```powershell
+git clone https://github.com/congcn666-ux/DataRepro.git
+cd DataRepro
+
+# 1. Build core engine & CLI
+cargo build --release -p datarepro-cli
+
+# 2. Run engine light checks (fmt + core tests)
+powershell -NoProfile -File scripts/ci-local.ps1 -Scenario light
+
+# 3. Build desktop frontend & run Vitest unit tests
+Push-Location desktop
+npm ci
+npm test
+npm run build
+Pop-Location
+
+# 4. Build full Windows x64 NSIS offline installer & verify install/upgrade/uninstall
+powershell -NoProfile -File scripts/package-windows.ps1
+```
+
+## Quick Start
+
+### Desktop App (Zero Setup Trial)
+
+1. Launch **DataRepro**.
+2. On the launchpad, click **试用示例 (Trial Sample)** for offline snapshot comparison, **试用差异 (Trial Diff)** for the 1,000-row S1 leading-zero collision (`123` vs `00123`) dual-import & reduction workflow, or **试用案例与修复 (Trial Case & Fix)** to test defect vs partial-fix vs full-fix regression verification.
+3. For your own data, choose **双快照 (Dual Snapshot)** to compare two CSV/XLSX result exports immediately, or **双导入 (Dual Import)** to register two importer versions and run automated fault reduction.
+
+### CLI Workflow Example
+
+```powershell
+# 1. Initialize a dual-import project
+datarepro project init --dir ./my-project --name "inventory-audit" --mode dual --json
+
+# 2. Register trusted baseline (v1) and candidate (v2) importers with SHA-256 fingerprint pinning
+datarepro adapter register --alias importer-v1 --executable ./v1.exe --build-id v1@1.0.0 --format csv --supports-reset --supports-trace --json
+datarepro adapter register --alias importer-v2 --executable ./v2.exe --build-id v2@1.1.0 --format csv --supports-reset --supports-trace --json
+
+# 3. Run cross-version comparison
+datarepro compare --project ./my-project --input ./orders.csv --seed ./seed.dat `
+  --left-adapter ./v1.json --right-adapter ./v2.json --contract ./contract.json --json
+
+# 4. Freeze target differences and reduce the fault input
+datarepro target --project ./my-project --run-id <RUN_ID> --diff-id <DIFF_1> --diff-id <DIFF_2> --json
+datarepro reduce --project ./my-project --run-id <RUN_ID> --input ./orders.csv --seed ./seed.dat `
+  --left-adapter ./v1.json --right-adapter ./v2.json --strategy prescreen_chunk --json
+
+# 5. Export default masked offline HTML + JSON report (no raw values, attachments, or paths)
+datarepro report --project ./my-project --run-id <RUN_ID> --out-dir ./reports --format both --json
+
+# 6. Verify a fix candidate on both the minimal case and full original file
+datarepro verify --project ./my-project --pack ./my-project/cases/case_01 --scope full `
+  --baseline-adapter ./v1.json --candidate-adapter ./v3-fixed.json --original ./orders.csv --json
+
+# 7. Preview & export a re-verified sanitized copy (optional sharing enhancement)
+datarepro sanitize preview --project ./my-project --run-id <RUN_ID> --sample ./reduced.csv --columns customer_name --json
+datarepro sanitize export --project ./my-project --run-id <RUN_ID> --sample ./reduced.csv --seed ./seed.dat `
+  --left-adapter ./v1.json --right-adapter ./v2.json --columns customer_name --out-dir ./share --include-sample --json
+```
+
+### CI Exit Code Contract
+
+| Exit Code | Meaning |
+|---|---|
+| `0` | Passed / no unapproved differences / full verification passed |
+| `1` | Deterministic business failure (unapproved diffs, blocking rule failure, or fix verification failed) |
+| `2` | Invalid arguments, incompatible input, rule conflict, or policy rejection |
+| `3` | Execution error (importer crash, unverified commit, or engine failure) |
+| `4` | Incomplete conclusion (budget exhausted, cancelled, unstable/drifted replay, or missing original for full verify) |
+
+## Repository Layout
+
+```text
+DataRepro/
+├── crates/
+│   ├── datarepro-core/            # Pure domain logic: canonical values, rules, diff, chunk/prescreen search, sanitize policy
+│   ├── datarepro-app/             # Shared command envelopes & version metadata
+│   ├── datarepro-infra/           # SQLite project/diff stores, CSV/XLSX I/O, process isolation, reports, sanitize verify/export
+│   ├── datarepro-cli/             # Standalone CLI binary (`datarepro`) & end-to-end integration suites
+│   └── datarepro-sample-adapter/  # Built-in synthetic Rust/Python/Java adapters for offline verification
+├── desktop/
+│   ├── src/                       # React + TypeScript desktop workbench UI & Vitest suite
+│   ├── src-tauri/                 # Restricted Tauri 2 Rust bridge & consistency tests
+│   └── tests/                     # WebView2 smoke, 1280x720@125% a11y, and installed-app verification scripts
+├── scripts/                       # Local CI (`ci-local.ps1`, `ci-desktop.ps1`) and NSIS packaging (`package-windows.ps1`)
+├── docs/                          # User guide (`USER_GUIDE.md`), architecture specs, and verification records
+└── tests/fixtures/synthetic/      # Synthetic benchmark datasets (S0–S5)
+```
+
+## Security, Privacy & Verification Boundaries
+
+- **Offline-first & zero auto-upload**: DataRepro performs no network calls during analysis, reduction, verification, or report export.
+- **Original files stay read-only**: Inputs are hashed (SHA-256) and verified before and after reduction or sanitization.
+- **No false claims**: Budget exhaustion is never labeled 100% complete; quick sample passes are never labeled full regression passes; sanitized copies strip workbook metadata and never export replacement maps, while explicitly listing remaining sensitive columns instead of claiming full anonymization.
+- **Release status**: `v0.1.0` is published as a **Technical Release Candidate** covering all automated engine, CLI, desktop UI, installer, prescreening, and sanitized-copy workflows. Detailed documentation is available in [docs/USER_GUIDE.md](docs/USER_GUIDE.md) and [CHANGELOG.md](CHANGELOG.md).
+
+## Contributing
+
+Contributions, bug reports, and adapter examples are welcome! Please see [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
+
+## License
+
+Dual-licensed under either:
+
+- **MIT License** ([LICENSE-MIT](LICENSE-MIT))
+- **Apache License, Version 2.0** ([LICENSE-APACHE](LICENSE-APACHE))
+
+at your option. Third-party component notices are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
