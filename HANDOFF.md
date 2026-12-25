@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　已完成并合入 [D4-13](docs/tasks/records/D4-13.md) 与 [D7-01](docs/tasks/records/D7-01.md)（可替换字段与依赖保护，F12-T02）。按序继续实现 `D7-02`（一致替换并重建纯数据文件，F12-T01）至 `D7-05`。两项需真实外部/人类条件的阻塞项（[D5-08](docs/tasks/records/D5-08.md) 与 [D6-14](docs/tasks/records/D6-14.md)）保持阻塞；GitHub 仓库保持私有。
+**下一步**　已完成并合入 [D4-13](docs/tasks/records/D4-13.md)、[D7-01](docs/tasks/records/D7-01.md) 与 [D7-02](docs/tasks/records/D7-02.md)（一致替换与纯数据文件重建，F12-T01）。按序继续实现 `D7-03`（在副本上重新验证目标，F12-T03）、`D7-04`（CLI 与桌面本地副本预览和导出）与 `D7-05`（E14 分享增强与退化验收）。两项需真实外部/人类条件的阻塞项（[D5-08](docs/tasks/records/D5-08.md) 与 [D6-14](docs/tasks/records/D6-14.md)）保持阻塞；GitHub 仓库保持私有。
 
 ## 换模型先核对
 

@@ -24,6 +24,7 @@ pub mod reduce_events;
 pub mod report;
 pub mod row_recheck;
 pub mod rules;
+pub mod sanitize_copy;
 pub mod sanitize_policy;
 pub mod source_trace;
 pub mod tabular;
