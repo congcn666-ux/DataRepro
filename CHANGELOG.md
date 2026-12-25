@@ -21,7 +21,7 @@ All notable changes to DataRepro are documented in this file.
   - Default-masked offline HTML & JSON reports excluding raw values, source attachments, and absolute local paths, with overwrite protection and missing-artifact pinpointing.
   - Optional column dependency analysis (`replaceable` / `protected` / `unknown`), memory-only per-sample consistent replacement, pure-data CSV/XLSX rebuild stripping workbook metadata, two-round isolated replay re-verification, leak-blocking delivery audit, and clean degradation to V1 summary when disabled.
 - **Windows x64 Desktop Workbench & Offline Distribution**:
-  - Redesigned Precision Slate Tauri 2 + React desktop workbench with launchpad, workflow sidebar, virtualized diff workbench, monotonic reduction curve, case library, report center, and sanitized sharing center.
+  - Redesigned Precision Slate Tauri 2 + React desktop workbench with launchpad, workflow sidebar, virtualized diff workbench, monotonic reduction curve, case library, report center, sanitized sharing center, and automatic OS-locale detection with live Chinese / English switching in Settings.
   - Windows x64 NSIS offline installer (`DataRepro_0.1.0_x64-setup.exe`) bundling WebView2 offline installer and built-in sample adapters, plus standalone `datarepro-cli-x64.exe`.
 
 ### Licensing
