@@ -166,7 +166,7 @@ DataRepro/
 │   ├── src-tauri/                 # 受限 Tauri 2 Rust 桥接层与三端一致性测试
 │   └── tests/                     # WebView2 冒烟、1280×720@125% 缩放无障碍与安装版验收脚本
 ├── scripts/                       # 本地 CI (`ci-local.ps1`、`ci-desktop.ps1`) 与 NSIS 打包 (`package-windows.ps1`)
-├── docs/                          # 用户手册 (`USER_GUIDE.md`)、架构规格与完整验证记录
+├── docs/                          # 用户手册 (`USER_GUIDE.md`)、数据契约 (`04.md`) 与协议规范 (`contracts/v1.md`)
 └── tests/fixtures/synthetic/      # 合成基准数据集（S0–S5）
 ```
 
