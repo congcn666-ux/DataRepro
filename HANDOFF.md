@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d6-12-report-export` 实现并验证 [D6-12](docs/tasks/records/D6-12.md) 历史报告与导出确认（报告范围/遮盖项/敏感提示、目录冲突不覆盖、换目录重导两份可读、本地摘要预览、缺制品定位且不显示可复跑）。
+**下一步**　在 `feat/d6-12-report-export` 完成 [D6-12](docs/tasks/records/D6-12.md) 前端历史报告与导出确认页面、Vitest 及置底 WebView2 窗口验证（Rust 后端与 Clippy 已通过）。
 
 ## 换模型先核对
 

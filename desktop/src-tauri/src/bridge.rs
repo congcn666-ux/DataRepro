@@ -73,6 +73,7 @@ pub struct Bridge {
     pub(crate) workbench: crate::diff_workbench::WorkbenchState,
     pub(crate) reduce: crate::reduce_progress::ReduceRuntime,
     pub(crate) cases: crate::case_library::CaseLibraryState,
+    pub(crate) reports: crate::report_export::ReportCenterState,
 }
 
 impl Bridge {
@@ -97,10 +98,14 @@ impl Bridge {
             workbench: crate::diff_workbench::WorkbenchState::default(),
             reduce: crate::reduce_progress::ReduceRuntime::default(),
             cases: crate::case_library::CaseLibraryState::default(),
+            reports: crate::report_export::ReportCenterState::default(),
         }
     }
     pub fn register_dir(&mut self, path: std::path::PathBuf) -> Result<String, String> {
         self.dirs.register(path)
+    }
+    pub(crate) fn resolve_dir(&self, id: &str) -> Result<std::path::PathBuf, String> {
+        self.dirs.resolve(id)
     }
     pub fn register(&mut self, path: std::path::PathBuf) -> Result<String, String> {
         self.selection.register(path)
@@ -484,6 +489,16 @@ impl Bridge {
                 let data = crate::case_library::handle(self, req.operation.as_str(), &req.params)?;
                 let mut response =
                     CommandEnvelope::ok(req.operation.clone(), "已处理案例与修复验证请求", &data);
+                response.request_id.clone_from(&req.request_id);
+                Ok(response)
+            }
+            "load_report_center"
+            | "export_report"
+            | "open_local_report_summary"
+            | "simulate_missing_artifact" => {
+                let data = crate::report_export::handle(self, req.operation.as_str(), &req.params)?;
+                let mut response =
+                    CommandEnvelope::ok(req.operation.clone(), "已处理历史报告与导出请求", &data);
                 response.request_id.clone_from(&req.request_id);
                 Ok(response)
             }
