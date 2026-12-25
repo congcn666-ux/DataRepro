@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　所有已启用的 D0–D6 技术任务均已验收并合入 `main`（[D6-16](docs/tasks/records/D6-16.md) 判定为 **V1 技术发行候选**，[用户手册](docs/USER_GUIDE.md) 已就绪）。剩余两项外部条件阻塞（[D5-08](docs/tasks/records/D5-08.md) 真实导入器试点 E13 与 [D6-14](docs/tasks/records/D6-14.md) 未读设计新用户交互试用）；`D4-13` 与 `D7` 保持待启用；GitHub 仓库保持私有。补齐外部实测证据后再复审完整 V1 正式发布。
+**下一步**　已完成并合入可选实验 [D4-13](docs/tasks/records/D4-13.md)（E07 按受影响键预筛并回退及三策略 100/1000/10000 基准对照）。按用户指令接下来按序执行 M4（`D7-01` 至 `D7-05` 样本替换与分享增强）。两项需真实外部/人类条件的阻塞项（[D5-08](docs/tasks/records/D5-08.md) 与 [D6-14](docs/tasks/records/D6-14.md)）保持阻塞不冒充通过；GitHub 仓库保持私有。
 
 ## 换模型先核对
 

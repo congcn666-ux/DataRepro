@@ -10,13 +10,15 @@ use datarepro_core::baseline::BaselineDecisionKind;
 use datarepro_core::candidate_cache::{CacheScope, CandidateCache};
 use datarepro_core::candidate_verdict::{CandidateVerdict, CandidateVerdictKind};
 use datarepro_core::chunk_search::SearchTrial;
-use datarepro_core::reduce_budget::{
-    run_budgeted_search, ReduceBudget, ReduceCheckpoint, ReduceStopReason,
+use datarepro_core::prescreen::{
+    run_budgeted_strategy_search, select_affected_key_rows, PrescreenRecord, ReduceStrategy,
 };
+use datarepro_core::reduce_budget::{ReduceBudget, ReduceCheckpoint, ReduceStopReason};
 use datarepro_core::row_recheck::{
     decide_stability, recheck_rows, MinimalityKind, ReplayObservation, RowRecheckResult,
     StabilityDecision,
 };
+use datarepro_core::rules::{compile_contract, CompareContract};
 use datarepro_core::tabular::CsvReadOptions;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -28,6 +30,8 @@ use crate::csv_reader::CsvStreamReader;
 use crate::diff_store::DiffStore;
 use crate::dual_compare::{run_dual_import_compare, DualImportCompareRequest};
 use crate::hash::{sha256_file_prefixed, sha256_prefixed};
+use crate::project_store::ProjectStore;
+use crate::source_trace::index_csv_input_keys;
 
 #[derive(Debug, Error)]
 pub enum ReduceVerifyError {
@@ -45,6 +49,7 @@ pub struct ReduceVerifyRequest {
     pub baseline: BaselineCheckRequest,
     pub budget: ReduceBudget,
     pub cache_enabled: bool,
+    pub strategy: ReduceStrategy,
 }
 
 /// 一次独立重放记录。
@@ -58,6 +63,8 @@ pub struct ReplayRun {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReduceVerifyReport {
     pub baseline: BaselineCheckReport,
+    pub strategy: ReduceStrategy,
+    pub prescreen: PrescreenRecord,
     pub search_best_rows: Vec<u64>,
     pub search_judgments: u64,
     pub search_trials: Vec<SearchTrial>,
@@ -115,9 +122,16 @@ pub fn run_reduce_verify(
     } else {
         CandidateCache::disabled()
     };
+    let prescreened_rows = if req.strategy == ReduceStrategy::PrescreenChunk {
+        compute_prescreened_rows(req)?
+    } else {
+        None
+    };
     let mut seq = 0_u64;
-    let search = run_budgeted_search(
+    let strategy_result = run_budgeted_strategy_search(
+        req.strategy,
         &rows,
+        prescreened_rows.as_deref(),
         &scope,
         &mut cache,
         req.budget,
@@ -131,6 +145,8 @@ pub fn run_reduce_verify(
             }
         },
     );
+    let search = strategy_result.search;
+    let prescreen = strategy_result.prescreen;
 
     let search_stats = cache.stats();
     let (verdict_hits, verdict_misses, verdict_unknowns) = count_verdicts(&search.trials);
@@ -158,6 +174,8 @@ pub fn run_reduce_verify(
         }
         return Ok(ReduceVerifyReport {
             baseline,
+            strategy: req.strategy,
+            prescreen,
             search_best_rows: search.best_rows,
             search_judgments: search.judgments,
             search_trials: search.trials,
@@ -229,6 +247,8 @@ pub fn run_reduce_verify(
 
     Ok(ReduceVerifyReport {
         baseline,
+        strategy: req.strategy,
+        prescreen,
         search_best_rows: search.best_rows,
         search_judgments: search.judgments,
         search_trials: search.trials,
@@ -325,6 +345,39 @@ fn csv_logical_rows(path: &Path, options: &CsvReadOptions) -> Result<Vec<u64>, R
         rows.push(row.logical_row);
     }
     Ok(rows)
+}
+
+fn compute_prescreened_rows(
+    req: &ReduceVerifyRequest,
+) -> Result<Option<Vec<u64>>, ReduceVerifyError> {
+    let contract_json = if let Some(path) = req.baseline.contract_path.as_deref() {
+        fs::read_to_string(path)?
+    } else if let (Some(profile_id), Some(revision)) = (
+        req.baseline.profile_id.as_deref(),
+        req.baseline.profile_revision,
+    ) {
+        let (store, _) = ProjectStore::open(&req.baseline.project_dir)
+            .map_err(|err| ReduceVerifyError::Failed(err.to_string()))?;
+        store
+            .get_profile_revision(profile_id, revision)
+            .map_err(|err| ReduceVerifyError::Failed(err.to_string()))?
+            .config_json
+    } else {
+        return Ok(None);
+    };
+    let contract: CompareContract = serde_json::from_str(&contract_json)?;
+    let compiled = compile_contract(&contract)
+        .map_err(|err| ReduceVerifyError::Failed(format!("预筛规则编译失败: {err:?}")))?;
+    let indexed = index_csv_input_keys(
+        &req.baseline.original_path,
+        &compiled,
+        &req.baseline.csv_options,
+    )
+    .map_err(|err| ReduceVerifyError::Failed(err.to_string()))?;
+    Ok(Some(select_affected_key_rows(
+        &indexed,
+        &req.baseline.target,
+    )))
 }
 
 fn diff_signature(project_dir: &Path, run_id: &str) -> Result<Vec<String>, ReduceVerifyError> {
