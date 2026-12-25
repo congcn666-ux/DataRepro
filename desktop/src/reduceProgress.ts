@@ -65,6 +65,9 @@ export type ReduceProgressSnapshot = {
   terminal: boolean;
   curve: CurvePoint[];
   candidates: CandidateDetail[];
+  unverified_items?: string[];
+  recovered_from_disk?: boolean;
+  parent_immutable?: boolean;
   total_candidates?: number;
   verdict_filter?: string;
   events?: Progress[];
@@ -247,12 +250,30 @@ export function applyReduceEvent(
       typeof payload.row_minimal === "boolean" ? payload.row_minimal : state.row_minimal;
     const canContinue =
       typeof payload.can_continue === "boolean" ? payload.can_continue : state.can_continue;
+    const statusLabel =
+      typeof payload.status_label === "string"
+        ? payload.status_label
+        : status === "partial"
+          ? "部分完成"
+          : status === "cancelled"
+            ? "已取消（保留最后命中检查点）"
+            : status === "completed"
+              ? "约简完成（已独立复验）"
+              : state.status_label;
+    const verifiedLabel =
+      typeof payload.verified_label === "string"
+        ? payload.verified_label
+        : independentlyRechecked
+          ? "已独立复验"
+          : "未独立复验（仅最后命中检查点，不宣称逐行最小）";
     return {
       ...state,
       status,
+      status_label: statusLabel,
       stop_reason: stopReason,
       independently_rechecked: independentlyRechecked,
       row_minimal: rowMinimal,
+      verified_label: verifiedLabel,
       can_continue: canContinue,
       terminal: true,
       last_seq,

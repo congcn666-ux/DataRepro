@@ -460,7 +460,12 @@ impl Bridge {
                 response.request_id.clone_from(&req.request_id);
                 Ok(response)
             }
-            "load_reduce_progress" | "cancel_reduce" | "open_reduce_sample" => {
+            "load_reduce_progress"
+            | "cancel_reduce"
+            | "open_reduce_sample"
+            | "list_reduce_runs"
+            | "reopen_reduce_run"
+            | "resume_reduce_from_checkpoint" => {
                 let data =
                     crate::reduce_progress::handle(self, req.operation.as_str(), &req.params)?;
                 let mut response =

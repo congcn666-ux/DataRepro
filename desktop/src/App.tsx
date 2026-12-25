@@ -291,6 +291,19 @@ export function App() {
     preview_lines: string[];
   } | null>(null);
   const [reduceNotice, setReduceNotice] = useState("");
+  const [reduceRunsOpen, setReduceRunsOpen] = useState(false);
+  const [reduceRuns, setReduceRuns] = useState<{
+    run_id: string;
+    parent_run_id: string;
+    status: string;
+    status_label: string;
+    best_rows_count: number;
+    original_rows: number;
+    judgments: number;
+    independently_rechecked: boolean;
+    can_continue: boolean;
+    has_checkpoint: boolean;
+  }[]>([]);
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -358,6 +371,26 @@ export function App() {
     setExpandedSeq(null);
     setReduceSample(null);
     setReduceNotice("");
+    setReduceRunsOpen(false);
+    setReduceRuns([]);
+  }
+
+  async function loadReduceRuns() {
+    const res = await dispatch<{ runs: typeof reduceRuns }>("list_reduce_runs", {});
+    setReduceRuns(res.runs);
+    setReduceRunsOpen(true);
+    return res.runs;
+  }
+
+  async function reopenReduceRun(runId: string) {
+    setReduceSample(null);
+    setExpandedSeq(null);
+    const snap = await dispatch<ReduceProgressSnapshot>("reopen_reduce_run", { run_id: runId });
+    const next = fromReduceSnapshot(snap);
+    setReduceState(next);
+    setReduceOpen(true);
+    setReduceNotice(next.status_label);
+    return next;
   }
 
   async function loadReduceProgress(runId?: string) {
@@ -387,24 +420,8 @@ export function App() {
       total_budget_ms: totalBudgetMs,
       cache_enabled: true,
     });
-    await loadReduceProgress(started.run_id);
-    const feed = new RunFeed(
-      started.run_id,
-      event => {
-        setReduceState(current => (current ? applyReduceEvent(current, event) : current));
-      },
-      err => {
-        setError(err instanceof Error ? err.message : "约简进度中断");
-      },
-    );
-    await feed.subscribe();
-    for (let i = 0; i < 600 && feed.exitCode === undefined; i++) {
-      await new Promise(resolve => setTimeout(resolve, 50));
-      await feed.refresh();
-    }
-    feed.close();
-    const finalState = await loadReduceProgress(started.run_id);
-    setReduceNotice(finalState.status_label);
+    const initial = await loadReduceProgress(started.run_id);
+    setReduceNotice(initial.status_label);
   }
 
   async function loadRunCenter() {
@@ -437,6 +454,50 @@ export function App() {
     }, 400);
     return () => window.clearInterval(timer);
   }, [opened, runOpen]);
+
+  const activeReduceId = reduceState?.run_id;
+  const activeReduceTerminal = reduceState?.terminal ?? true;
+  const activeReduceStatus = reduceState?.status;
+
+  useEffect(() => {
+    if (!opened || !activeReduceId || activeReduceTerminal || activeReduceStatus === "ready") return;
+    let disposed = false;
+    const feed = new RunFeed(
+      activeReduceId,
+      event => {
+        if (disposed) return;
+        setReduceState(current => (current ? applyReduceEvent(current, event) : current));
+        if (event.event === "terminal") {
+          void dispatch<ReduceProgressSnapshot>("load_reduce_progress", { run_id: activeReduceId })
+            .then(snap => {
+              const next = fromReduceSnapshot(snap);
+              setReduceState(next);
+              setReduceNotice(next.status_label);
+            })
+            .catch(() => undefined);
+        }
+      },
+      () => undefined,
+    );
+    void feed.subscribe().catch(() => undefined);
+    const timer = window.setInterval(() => {
+      void dispatch<ReduceProgressSnapshot>("load_reduce_progress", { run_id: activeReduceId })
+        .then(snap => {
+          if (disposed) return;
+          const next = fromReduceSnapshot(snap);
+          setReduceState(next);
+          if (next.terminal) {
+            setReduceNotice(next.status_label);
+          }
+        })
+        .catch(() => undefined);
+    }, 250);
+    return () => {
+      disposed = true;
+      feed.close();
+      window.clearInterval(timer);
+    };
+  }, [opened, activeReduceId, activeReduceTerminal, activeReduceStatus]);
 
   function applyContract(next: RuleContract) {
     setContract(next);
@@ -1069,10 +1130,51 @@ export function App() {
           {diffNotice ? <p role="note">{diffNotice}</p> : null}
         </section>
       ) : null}
+      {opened ? (
+        <div className="actions reduce-nav">
+          <button disabled={busy} onClick={() => run(async () => { await loadReduceRuns(); })}>约简历史与恢复</button>
+          {reduceState && !reduceOpen ? (
+            <button disabled={busy} onClick={() => run(async () => { await reopenReduceRun(reduceState.run_id); })}>回到约简任务</button>
+          ) : null}
+        </div>
+      ) : null}
+      {opened && reduceRunsOpen ? (
+        <section className="reduce-history" aria-label="约简历史">
+          <h2>约简历史与中断恢复</h2>
+          {reduceRuns.length ? (
+            <ul>
+              {reduceRuns.map(item => (
+                <li key={item.run_id}>
+                  <span>{item.run_id} · {item.status_label} · 最佳 {item.best_rows_count}/{item.original_rows} 行 · 判定 {item.judgments} 次</span>
+                  <button
+                    disabled={busy}
+                    onClick={() => run(async () => { await reopenReduceRun(item.run_id); })}
+                  >
+                    重开回看
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>尚无历史约简记录</p>
+          )}
+        </section>
+      ) : null}
       {opened && reduceOpen && reduceState ? (
         <section className="reduce-progress" aria-label="约简进度">
           <h2>约简进度与候选明细</h2>
-          <p className="reduce-status">状态 {reduceState.status_label} · {reduceState.verified_label} · {reduceState.can_continue ? "可继续" : "不可继续"}</p>
+          <p className="reduce-status">
+            状态 {reduceState.status_label} · {reduceState.verified_label} · {reduceState.can_continue ? "可继续" : "不可继续"}
+            {reduceState.parent_immutable ? " · 父运行只读保护" : ""}
+            {reduceState.recovered_from_disk ? " · 已从持久记录恢复" : ""}
+          </p>
+          {reduceState.unverified_items?.length ? (
+            <ul className="reduce-unverified" aria-label="未确认项">
+              {reduceState.unverified_items.map(item => (
+                <li key={item}>未确认项：{item}</li>
+              ))}
+            </ul>
+          ) : null}
           <p className="reduce-counts">
             原始 {reduceState.original_rows} 行 · 最佳 {reduceState.best_rows_count} 行 · 判定 {reduceState.judgments} 次 · 命中 {reduceState.hits} · 未命中 {reduceState.misses} · 未知 {reduceState.unknowns}
           </p>
@@ -1154,6 +1256,34 @@ export function App() {
             >
               刷新约简进度
             </button>
+            <button
+              disabled={busy}
+              onClick={() => {
+                setReduceOpen(false);
+              }}
+            >
+              离开约简视图
+            </button>
+            {reduceState.can_continue && !readonly && (reduceState.terminal || reduceState.status === "interrupted" || reduceState.status === "cancelled") ? (
+              <button
+                disabled={busy}
+                onClick={() => run(async () => {
+                  const child = await dispatch<{
+                    child_run_id: string;
+                    best_rows_count: number;
+                    parent_digest_unchanged: boolean;
+                  }>("resume_reduce_from_checkpoint", {
+                    parent_reduce_run_id: reduceState.run_id,
+                  });
+                  setReduceNotice(
+                    `已建立恢复子任务 ${child.child_run_id}（保留 ${child.best_rows_count} 行 · 父运行未改）`,
+                  );
+                  await loadReduceRuns();
+                })}
+              >
+                从检查点恢复子任务
+              </button>
+            ) : null}
             {reduceState.sample_artifact_id ? (
               <button
                 disabled={busy}
