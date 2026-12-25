@@ -1,5 +1,14 @@
 import { useEffect, useState } from "react";
 import { dispatch, RunFeed } from "./progress";
+import {
+  applyReduceEvent,
+  buildCurveCoordinates,
+  filterCandidates,
+  fromReduceSnapshot,
+  type ReduceProgressSnapshot,
+  type ReduceProgressState,
+  type VerdictFilter,
+} from "./reduceProgress";
 
 type ProjectMeta = {
   project_id: string;
@@ -269,6 +278,19 @@ export function App() {
   const [diffPreview, setDiffPreview] = useState("");
   const [diffEvidence, setDiffEvidence] = useState("");
   const [diffNotice, setDiffNotice] = useState("");
+  const [reduceOpen, setReduceOpen] = useState(false);
+  const [reduceState, setReduceState] = useState<ReduceProgressState | null>(null);
+  const [reduceMaxCandidates, setReduceMaxCandidates] = useState("200");
+  const [reduceBudgetMs, setReduceBudgetMs] = useState("600000");
+  const [reduceFilter, setReduceFilter] = useState<VerdictFilter>("all");
+  const [expandedSeq, setExpandedSeq] = useState<number | null>(null);
+  const [reduceSample, setReduceSample] = useState<{
+    file_name: string;
+    digest: string;
+    data_row_count: number;
+    preview_lines: string[];
+  } | null>(null);
+  const [reduceNotice, setReduceNotice] = useState("");
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -330,6 +352,59 @@ export function App() {
     setDiffPreview("");
     setDiffEvidence("");
     setDiffNotice("");
+    setReduceOpen(false);
+    setReduceState(null);
+    setReduceFilter("all");
+    setExpandedSeq(null);
+    setReduceSample(null);
+    setReduceNotice("");
+  }
+
+  async function loadReduceProgress(runId?: string) {
+    const snap = await dispatch<ReduceProgressSnapshot>("load_reduce_progress", {
+      ...(runId ? { run_id: runId } : {}),
+    });
+    const next = fromReduceSnapshot(snap);
+    setReduceState(next);
+    setReduceOpen(true);
+    return next;
+  }
+
+  async function startReduceRun() {
+    const maxCandidates = Number(reduceMaxCandidates);
+    const totalBudgetMs = Number(reduceBudgetMs);
+    if (!Number.isInteger(maxCandidates) || maxCandidates < 1) {
+      throw new Error("候选预算必须为正整数");
+    }
+    if (!Number.isInteger(totalBudgetMs) || totalBudgetMs < 1) {
+      throw new Error("时间预算必须为正整数毫秒");
+    }
+    setReduceSample(null);
+    setExpandedSeq(null);
+    setReduceNotice("");
+    const started = await dispatch<{ run_id: string }>("start_reduce", {
+      max_candidates: maxCandidates,
+      total_budget_ms: totalBudgetMs,
+      cache_enabled: true,
+    });
+    await loadReduceProgress(started.run_id);
+    const feed = new RunFeed(
+      started.run_id,
+      event => {
+        setReduceState(current => (current ? applyReduceEvent(current, event) : current));
+      },
+      err => {
+        setError(err instanceof Error ? err.message : "约简进度中断");
+      },
+    );
+    await feed.subscribe();
+    for (let i = 0; i < 600 && feed.exitCode === undefined; i++) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+      await feed.refresh();
+    }
+    feed.close();
+    const finalState = await loadReduceProgress(started.run_id);
+    setReduceNotice(finalState.status_label);
   }
 
   async function loadRunCenter() {
@@ -970,9 +1045,160 @@ export function App() {
               setDiffNotice(result.reason);
             })}>启动重放</button>
           </div>
+          {diffPage.replay_allowed && !diffPage.snapshot_blocks_replay ? (
+            <div className="filters reduce-budget-bar">
+              <label>
+                候选预算
+                <input
+                  value={reduceMaxCandidates}
+                  onChange={event => setReduceMaxCandidates(event.target.value)}
+                />
+              </label>
+              <label>
+                时间预算(ms)
+                <input
+                  value={reduceBudgetMs}
+                  onChange={event => setReduceBudgetMs(event.target.value)}
+                />
+              </label>
+              <button disabled={busy || readonly} onClick={() => run(startReduceRun)}>开始约简</button>
+            </div>
+          ) : null}
           {diffPreview ? <p className="diff-preview">{diffPreview}</p> : null}
           {diffEvidence ? <p className="diff-evidence">{diffEvidence}</p> : null}
           {diffNotice ? <p role="note">{diffNotice}</p> : null}
+        </section>
+      ) : null}
+      {opened && reduceOpen && reduceState ? (
+        <section className="reduce-progress" aria-label="约简进度">
+          <h2>约简进度与候选明细</h2>
+          <p className="reduce-status">状态 {reduceState.status_label} · {reduceState.verified_label} · {reduceState.can_continue ? "可继续" : "不可继续"}</p>
+          <p className="reduce-counts">
+            原始 {reduceState.original_rows} 行 · 最佳 {reduceState.best_rows_count} 行 · 判定 {reduceState.judgments} 次 · 命中 {reduceState.hits} · 未命中 {reduceState.misses} · 未知 {reduceState.unknowns}
+          </p>
+          <p className="reduce-budget">
+            已用预算 候选 {reduceState.used_candidates} / {reduceState.max_candidates}（剩余 {reduceState.remaining_candidates}） · 时间 {reduceState.elapsed_ms} / {reduceState.total_budget_ms} ms（剩余 {reduceState.remaining_ms} ms） · 缓存命中 {reduceState.cache_hits} · 进程启动 {reduceState.process_launches}
+          </p>
+          <p className="reduce-timings">
+            耗时来源 · 试验 {reduceState.timings_ms.trial_ms} ms · 缓存 {reduceState.timings_ms.cache_ms} ms · 复验 {reduceState.timings_ms.verify_ms} ms · 清理 {reduceState.timings_ms.cleanup_ms} ms
+          </p>
+          <p className="reduce-recycle">回收 {reduceState.recycle_status}</p>
+          <div className="reduce-curve">
+            <h3>最佳行数变化曲线（横轴：判定序号 · 纵轴：最佳保留行数）</h3>
+            {(() => {
+              const coords = buildCurveCoordinates(reduceState.curve, reduceState.original_rows);
+              if (!coords.length) return <p>尚无候选判定点</p>;
+              const polyline = coords.map(item => `${item.x},${item.y}`).join(" ");
+              return (
+                <>
+                  <svg
+                    role="img"
+                    aria-label="最佳行数曲线"
+                    width="360"
+                    height="120"
+                    viewBox="0 0 360 120"
+                  >
+                    <line x1="16" y1="104" x2="344" y2="104" stroke="#9fb0c4" strokeWidth="1" />
+                    <line x1="16" y1="16" x2="16" y2="104" stroke="#9fb0c4" strokeWidth="1" />
+                    <polyline fill="none" stroke="#1d5fa7" strokeWidth="2" points={polyline} />
+                    {coords.map(item => (
+                      <circle
+                        key={item.point.seq}
+                        cx={item.x}
+                        cy={item.y}
+                        r="3"
+                        fill="#1d5fa7"
+                        data-seq={item.point.seq}
+                        data-judgment={item.point.judgment_index}
+                        data-best={item.point.best_rows}
+                      />
+                    ))}
+                  </svg>
+                  <p className="curve-summary">
+                    {reduceState.curve.map(point => `#${point.judgment_index}:${point.best_rows}行`).join(" → ")}
+                  </p>
+                </>
+              );
+            })()}
+          </div>
+          <div className="filters reduce-candidate-filters">
+            <label>
+              候选筛选
+              <select
+                value={reduceFilter}
+                onChange={event => setReduceFilter(event.target.value as VerdictFilter)}
+              >
+                <option value="all">全部</option>
+                <option value="hit">命中</option>
+                <option value="miss">未命中</option>
+                <option value="unknown">未知</option>
+              </select>
+            </label>
+            <button
+              disabled={busy || reduceState.cancel_requested || reduceState.terminal}
+              onClick={() => run(async () => {
+                const res = await dispatch<{ recycle_status: string }>("cancel_reduce", {
+                  run_id: reduceState.run_id,
+                });
+                setReduceNotice(res.recycle_status);
+                await loadReduceProgress(reduceState.run_id);
+              })}
+            >
+              取消约简
+            </button>
+            <button
+              disabled={busy}
+              onClick={() => run(async () => {
+                await loadReduceProgress(reduceState.run_id);
+              })}
+            >
+              刷新约简进度
+            </button>
+            {reduceState.sample_artifact_id ? (
+              <button
+                disabled={busy}
+                onClick={() => run(async () => {
+                  const sample = await dispatch<{
+                    file_name: string;
+                    digest: string;
+                    data_row_count: number;
+                    preview_lines: string[];
+                  }>("open_reduce_sample", {
+                    artifact_id: reduceState.sample_artifact_id,
+                  });
+                  setReduceSample(sample);
+                })}
+              >
+                查看已登记样本
+              </button>
+            ) : null}
+          </div>
+          <ul className="reduce-candidates">
+            {filterCandidates(reduceState.candidates, reduceFilter).map(item => (
+              <li key={item.seq}>
+                <button
+                  type="button"
+                  onClick={() => setExpandedSeq(current => (current === item.seq ? null : item.seq))}
+                >
+                  {`判定 #${item.judgment_index} · ${item.verdict_label} · 保留 ${item.row_count} 行 · 最佳 ${item.best_rows_after} 行 · ${item.from_cache ? "缓存" : "试验"} ${item.cost_ms} ms`}
+                </button>
+                {expandedSeq === item.seq ? (
+                  <div className="candidate-detail">
+                    <p>删去区间：{item.removed_ranges.join("、")}</p>
+                    <p>判定依据：{item.reason}</p>
+                    <p>成本来源：{item.from_cache ? "缓存复用" : "双版本试验"} · {item.cost_ms} ms</p>
+                  </div>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+          {reduceSample ? (
+            <div className="reduce-sample">
+              <p>样本 {reduceSample.file_name} · 数据 {reduceSample.data_row_count} 行 · 摘要 {reduceSample.digest}</p>
+              <pre>{reduceSample.preview_lines.join("\n")}</pre>
+            </div>
+          ) : null}
+          {reduceNotice ? <p role="note">{reduceNotice}</p> : null}
         </section>
       ) : null}
     </main>

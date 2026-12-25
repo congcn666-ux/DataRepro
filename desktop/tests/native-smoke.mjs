@@ -8,7 +8,11 @@ mkdirSync(out, { recursive: true });
 const cwd = mkdtempSync(resolve(out, "native-"));
 const result = spawnSync(resolve("src-tauri/target/debug/datarepro-desktop.exe"), [], {
   cwd,
-  env: { ...process.env, WEBVIEW2_USER_DATA_FOLDER: mkdtempSync(resolve(out, "profile-")) },
+  env: {
+    ...process.env,
+    DATAREPRO_TEST_BACKGROUND: "1",
+    WEBVIEW2_USER_DATA_FOLDER: mkdtempSync(resolve(out, "profile-")),
+  },
   windowsHide: true,
   timeout: 45000,
   encoding: "utf8",

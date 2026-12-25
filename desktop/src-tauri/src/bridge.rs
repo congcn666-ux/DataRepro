@@ -71,6 +71,7 @@ pub struct Bridge {
     pub(crate) adapters: crate::run_center::AdapterFiles,
     pub(crate) jobs_active: bool,
     pub(crate) workbench: crate::diff_workbench::WorkbenchState,
+    pub(crate) reduce: crate::reduce_progress::ReduceRuntime,
 }
 
 impl Bridge {
@@ -93,6 +94,7 @@ impl Bridge {
             adapters: crate::run_center::AdapterFiles::default(),
             jobs_active: false,
             workbench: crate::diff_workbench::WorkbenchState::default(),
+            reduce: crate::reduce_progress::ReduceRuntime::default(),
         }
     }
     pub fn register_dir(&mut self, path: std::path::PathBuf) -> Result<String, String> {
@@ -108,15 +110,29 @@ impl Bridge {
         stage: &str,
         exit: Option<i32>,
     ) -> Result<(), String> {
+        let payload = exit.map_or(json!({}), |code| json!({"exit_code": code}));
+        self.emit_with_payload(run, kind, stage, exit, payload)?;
+        Ok(())
+    }
+    pub fn emit_with_payload(
+        &mut self,
+        run: &str,
+        kind: RunEventKind,
+        stage: &str,
+        exit: Option<i32>,
+        payload: Value,
+    ) -> Result<datarepro_core::contract::RunEvent, String> {
         let terminal = kind == RunEventKind::Terminal;
-        let event = self.db.append(run, kind, stage, exit)?;
+        let event = self
+            .db
+            .append_with_payload(run, kind, stage, exit, payload)?;
         if let Some((id, channel)) = self.listeners.get(run) {
             let message = json!({"request_id":id,"event":event});
             if channel.send(message).is_err() || terminal {
                 self.listeners.remove(run);
             }
         }
-        Ok(())
+        Ok(event)
     }
 
     pub fn execute(
@@ -444,6 +460,14 @@ impl Bridge {
                 response.request_id.clone_from(&req.request_id);
                 Ok(response)
             }
+            "load_reduce_progress" | "cancel_reduce" | "open_reduce_sample" => {
+                let data =
+                    crate::reduce_progress::handle(self, req.operation.as_str(), &req.params)?;
+                let mut response =
+                    CommandEnvelope::ok(req.operation.clone(), "已处理约简进度请求", &data);
+                response.request_id.clone_from(&req.request_id);
+                Ok(response)
+            }
             _ => Err("未登记的桌面操作".into()),
         }
     }
@@ -596,6 +620,58 @@ impl Bridge {
         response.request_id.clone_from(&req.request_id);
         Ok(response)
     }
+
+    pub fn start_reduce(
+        shared: &Arc<Mutex<Self>>,
+        req: &EnvelopeRequest,
+        channel: Channel<Value>,
+    ) -> Result<CommandEnvelope, String> {
+        if req.protocol.0.major != 1
+            || req.request_id.trim().is_empty()
+            || req.request_id.len() > 128
+        {
+            return Err("无效版本或请求标识".into());
+        }
+        let prepared = {
+            let mut bridge = shared.lock().map_err(|_| "进度存储不可用")?;
+            let prepared = crate::reduce_progress::prepare_reduce(&mut bridge, &req.params)?;
+            bridge
+                .listeners
+                .insert(prepared.run_id.clone(), (req.request_id.clone(), channel));
+            let event = bridge.emit_with_payload(
+                &prepared.run_id,
+                RunEventKind::Started,
+                "start",
+                None,
+                json!({
+                    "parent_run_id": prepared.parent_run_id,
+                    "original_rows": prepared.original_rows.len(),
+                    "max_candidates": prepared.budget.max_candidates,
+                    "total_budget_ms": prepared.budget.total_budget_ms,
+                }),
+            )?;
+            let _ = datarepro_infra::reduce_recover::append_event(
+                &prepared.work_dir.join("events.jsonl"),
+                &event,
+            );
+            if let Some(list) = bridge.reduce.events.get_mut(&prepared.run_id) {
+                list.push(event.clone());
+            }
+            if let Some(state) = bridge.reduce.runs.get_mut(&prepared.run_id) {
+                state.last_seq = event.seq;
+            }
+            prepared
+        };
+        let run_id = prepared.run_id.clone();
+        let worker = Arc::clone(shared);
+        std::thread::spawn(move || {
+            crate::reduce_progress::execute_reduce_worker(worker, prepared);
+        });
+        let mut response =
+            CommandEnvelope::ok("start_reduce", "已启动约简", &json!({"run_id": run_id}));
+        response.request_id.clone_from(&req.request_id);
+        Ok(response)
+    }
 }
 
 fn pick_project_dir(
@@ -702,6 +778,8 @@ pub fn dispatch(
         Bridge::start_inspect(&shared, &req, channel)
     } else if req.operation == "start_dual_run" {
         Bridge::start_dual_run(&shared, &req, channel)
+    } else if req.operation == "start_reduce" {
+        Bridge::start_reduce(&shared, &req, channel)
     } else if req.operation == "pick_input" {
         pick_input(&shared, &req)
     } else if req.operation == "pick_adapter" {

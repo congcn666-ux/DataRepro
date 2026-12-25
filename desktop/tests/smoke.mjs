@@ -19,7 +19,12 @@ function instances() {
 const before = instances();
 assert.equal(before.length, 0, "请先关闭已在运行的开发窗口");
 const server = spawn(resolve("artifacts/driver-tools/bin/tauri-driver.exe"),
-  ["--native-driver", resolve(native)], { cwd, windowsHide: true, stdio: "inherit" });
+  ["--native-driver", resolve(native)], {
+    cwd,
+    env: { ...process.env, DATAREPRO_TEST_BACKGROUND: "1" },
+    windowsHide: true,
+    stdio: "inherit",
+  });
 let driver;
 try {
   let ready = false;
@@ -249,6 +254,51 @@ try {
   writeFileSync(resolve(out, "window.png"), diffPng);
   writeFileSync(resolve(out, "D6-08.png"), diffPng);
   console.log("WebView2", diffPng.readUInt32BE(16), diffPng.readUInt32BE(20));
+  await clickText("启动重放");
+  await driver.wait(async () => (await textOf(".diff-workbench [role='note']")).includes("目标已冻结"), 10000);
+  await driver.executeScript(`
+    const setBudget = (label, value) => {
+      const el = [...document.querySelectorAll(".reduce-budget-bar label")].find(item => item.textContent.includes(label));
+      const input = el?.querySelector("input");
+      if (!input) throw new Error("missing budget input " + label);
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+      setter.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    setBudget("候选预算", "3");
+    setBudget("时间预算", "60000");
+  `);
+  await clickText("开始约简");
+  await driver.wait(async () => {
+    const alert = await textOf('[role="alert"]');
+    if (alert) throw new Error(alert);
+    const panel = await textOf(".reduce-progress");
+    return panel.includes("部分完成") && panel.includes("未独立复验");
+  }, 60000);
+  const reduceText = await textOf(".reduce-progress");
+  assert.match(reduceText, /原始 1000 行/);
+  assert.match(reduceText, /耗时来源/);
+  assert.match(reduceText, /试验 \d+ ms/);
+  assert.match(reduceText, /缓存 \d+ ms/);
+  assert.match(reduceText, /复验 \d+ ms/);
+  assert.match(reduceText, /清理 \d+ ms/);
+  assert.ok(!reduceText.includes("%"), "约简进度不应虚构完成百分比");
+  const bestSeries = await driver.executeScript(
+    "return [...document.querySelectorAll('.reduce-curve circle')].map(el => Number(el.getAttribute('data-best')))",
+  );
+  assert.ok(bestSeries.length >= 1, "缺少最佳行数曲线点");
+  for (let i = 1; i < bestSeries.length; i++) {
+    assert.ok(bestSeries[i] <= bestSeries[i - 1], `最佳行数反弹: ${bestSeries}`);
+  }
+  await driver.executeScript("document.querySelector('.reduce-candidates button')?.click()");
+  await driver.wait(async () => (await textOf(".candidate-detail")).includes("删去区间："), 10000);
+  await clickText("查看已登记样本");
+  await driver.wait(async () => (await textOf(".reduce-sample")).includes("checkpoint_best.csv"), 10000);
+  await driver.executeScript("document.querySelector('.reduce-progress').scrollIntoView({block:'start'})");
+  const reducePng = Buffer.from(await driver.takeScreenshot(), "base64");
+  writeFileSync(resolve(out, "window.png"), reducePng);
+  writeFileSync(resolve(out, "D6-09.png"), reducePng);
+  console.log("WebView2", reducePng.readUInt32BE(16), reducePng.readUInt32BE(20));
   await clickText("试用快照差异");
   await driver.wait(async () => (await driver.findElement(By.css('[role="status"]')).getText()).includes("快照差异试用"), 15000);
   await driver.wait(async () => (await textOf(".diff-workbench")).includes("无记录"), 15000);
