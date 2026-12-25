@@ -163,3 +163,20 @@ button:disabled { opacity: 0.6; }
   padding-left: 1.2rem;
   margin: 0.4rem 0;
 }
+.case-library {
+  width: min(42rem, 100%);
+  margin-top: 1.75rem;
+  text-align: left;
+}
+.case-library h2 { font-size: 1.1rem; margin: 0 0 0.75rem; }
+.case-library p { margin: 0.35rem 0; }
+.case-library select, .case-library input { margin-left: 0.4rem; font: inherit; }
+.case-missing-hint { color: #8a4b08; font-weight: 600; }
+.case-verify-result {
+  margin-top: 0.75rem;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid #c5d0de;
+  background: #fff;
+}
+.verify-combined { font-weight: 600; color: #183153; }
+.verify-other-diffs ul { padding-left: 1.2rem; margin: 0.25rem 0 0; }

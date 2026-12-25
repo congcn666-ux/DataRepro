@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod bridge;
+mod case_library;
 mod diff_workbench;
 mod inspect;
 mod progress;

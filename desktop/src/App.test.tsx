@@ -65,7 +65,7 @@ it("启动时显示空项目状态，关闭后释放内容", () => {
   expect(host.querySelector("h1")?.textContent).toBe("DataRepro");
   expect(host.querySelector('[role="status"]')?.textContent).toBe("尚未打开项目");
   expect([...host.querySelectorAll("button")].map(button => button.textContent)).toEqual([
-    "试用示例", "双快照", "双导入", "打开项目", "只读打开", "试用运行", "试用差异", "试用快照差异", "试用歧义差异",
+    "试用示例", "双快照", "双导入", "打开项目", "只读打开", "试用运行", "试用差异", "试用案例与修复", "试用快照差异", "试用歧义差异",
   ]);
   act(() => root.unmount());
   expect(host.childElementCount).toBe(0);
@@ -810,5 +810,130 @@ it("D6-10: 中途离开与回到任务、取消防重、重开恢复与异版本
   await act(async () => { resumeBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
   expect(host.querySelector(".reduce-progress [role='note']")?.textContent).toContain("run_reduce_child_1");
   expect(host.querySelector(".reduce-progress [role='note']")?.textContent).toContain("父运行未改");
+  act(() => root.unmount());
+});
+
+it("D6-11: 案例库保存已复验案例并分别区分 B、全修复 C、局部修复 C 与缺原件快速通过", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  let saved = false;
+  let originalAvailable = true;
+  vi.mocked(dispatch).mockImplementation(async (operation, params) => {
+    if (operation === "start_case_trial")
+      return { project_id: "prj_case", name: "案例修复试用", mode: "dual_import" };
+    if (operation === "query_history") return [];
+    if (operation === "load_rule_editor") return ruleEditor();
+    if (operation === "load_case_library") {
+      return {
+        cases: saved ? [{ case_id: "s1_case", positive_count: 2, forbidden_count: 2, valid: true }] : [],
+        candidates: [
+          { key: "defect_b", label: "缺陷版 B（sample-b）", alias: "sample-b", fingerprint: "sha256:b" },
+          { key: "fixed_c", label: "全修复 C（sample-c）", alias: "sample-c", fingerprint: "sha256:c" },
+          { key: "partial_c", label: "局部修复 C（sample-c-new-error）", alias: "sample-c-new-error", fingerprint: "sha256:p" },
+        ],
+        original_available: originalAvailable,
+        original_name: originalAvailable ? "s1_input.csv" : null,
+        original_digest: originalAvailable ? "sha256:orig" : null,
+        has_trial_original_backup: true,
+        missing_original_hint: originalAvailable ? null : "原件缺失或未绑定，请重新绑定原件；当前仍可执行精简样本快速验证",
+        can_save_verified: true,
+        readonly: false,
+      };
+    }
+    if (operation === "save_verified_case") {
+      saved = true;
+      return { case_id: "s1_case", positive_count: 2, target_hit: true };
+    }
+    if (operation === "bind_case_original") {
+      const action = (params as { action: string }).action;
+      originalAvailable = action !== "clear";
+      return { original_available: originalAvailable, hint: "原件已移除，可先执行精简样本快速验证或重新绑定原件", original_name: "s1_input.csv" };
+    }
+    if (operation === "verify_case") {
+      const body = params as { candidate_key: string; mode: string };
+      if (body.candidate_key === "defect_b") {
+        return {
+          case_id: "s1_case", candidate_key: "defect_b", candidate_label: "缺陷版 B（sample-b）", mode: "full",
+          quick_conclusion: "original_issue_remains", quick_label: "原问题仍在", quick_positives_passed: false, quick_extra_changes: 2, quick_rule_failures: 0,
+          full_scope_executed: true, full_conclusion: "original_issue_remains", full_label: "全量原问题仍在",
+          combined_conclusion: "original_issue_remains", combined_label: "原问题仍在", full_pass: false,
+          other_diff_keys: ["00123", "123"], full_extra_changes: 2, full_rule_failures: 0, original_available: true,
+        };
+      }
+      if (body.candidate_key === "partial_c") {
+        return {
+          case_id: "s1_case", candidate_key: "partial_c", candidate_label: "局部修复 C（sample-c-new-error）", mode: "full",
+          quick_conclusion: "quick_pass", quick_label: "快速通过", quick_positives_passed: true, quick_extra_changes: 0, quick_rule_failures: 0,
+          full_scope_executed: true, full_conclusion: "new_errors", full_label: "全量发现新错误",
+          combined_conclusion: "new_errors", combined_label: "全量发现新错误（精简通过但原表失败）", full_pass: false,
+          other_diff_keys: ["1;T:6:P00001"], full_extra_changes: 1, full_rule_failures: 0, original_available: true,
+        };
+      }
+      if (body.mode === "quick" || !originalAvailable) {
+        return {
+          case_id: "s1_case", candidate_key: "fixed_c", candidate_label: "全修复 C（sample-c）", mode: body.mode,
+          quick_conclusion: "quick_pass", quick_label: "快速通过", quick_positives_passed: true, quick_extra_changes: 0, quick_rule_failures: 0,
+          full_scope_executed: false, full_conclusion: "missing_original", full_label: "原件缺失（全量未运行）",
+          combined_conclusion: "quick_pass_only", combined_label: "快速通过（全量未运行）", full_pass: false,
+          other_diff_keys: [], full_extra_changes: 0, full_rule_failures: 0, original_available: false,
+          missing_original_hint: "原件缺失，已允许精简快速验证；重新绑定原件后可执行全量验证",
+        };
+      }
+      return {
+        case_id: "s1_case", candidate_key: "fixed_c", candidate_label: "全修复 C（sample-c）", mode: "full",
+        quick_conclusion: "quick_pass", quick_label: "快速通过", quick_positives_passed: true, quick_extra_changes: 0, quick_rule_failures: 0,
+        full_scope_executed: true, full_conclusion: "full_item_pass", full_label: "全量对照通过",
+        combined_conclusion: "full_pass", combined_label: "完整回归通过", full_pass: true,
+        other_diff_keys: [], full_extra_changes: 0, full_rule_failures: 0, original_available: true,
+      };
+    }
+    throw new Error(operation);
+  });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  act(() => root.render(<App />));
+  const openTrial = [...host.querySelectorAll("button")].find(b => b.textContent === "试用案例与修复");
+  await act(async () => { openTrial?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  const saveBtn = [...host.querySelectorAll("button")].find(b => b.textContent === "保存已复验案例");
+  await act(async () => { saveBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  const selects = host.querySelectorAll(".case-verify-bar select");
+  const candidateSelect = selects[1] as HTMLSelectElement;
+  const fullBtn = () => [...host.querySelectorAll("button")].find(b => b.textContent === "完整修复验证");
+  const quickBtn = () => [...host.querySelectorAll("button")].find(b => b.textContent === "精简快速验证");
+
+  // B -> 原问题仍在
+  await act(async () => {
+    candidateSelect.value = "defect_b";
+    candidateSelect.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await act(async () => { fullBtn()?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  expect(host.querySelector(".verify-combined")?.textContent).toContain("原问题仍在");
+
+  // 局部修复 C -> 精简通过但全量新错误并显示其他差异
+  await act(async () => {
+    candidateSelect.value = "partial_c";
+    candidateSelect.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await act(async () => { fullBtn()?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  expect(host.querySelector(".verify-quick")?.textContent).toContain("快速通过");
+  expect(host.querySelector(".verify-full")?.textContent).toContain("全量发现新错误");
+  expect(host.querySelector(".verify-other-diffs")?.textContent).toContain("P00001");
+
+  // 全修复 C -> 完整回归通过
+  await act(async () => {
+    candidateSelect.value = "fixed_c";
+    candidateSelect.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await act(async () => { fullBtn()?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  expect(host.querySelector(".verify-combined")?.textContent).toContain("完整回归通过");
+
+  // 模拟缺原件 -> 引导重新绑定，快速通过不出现“完整通过”/“完整回归通过”
+  const clearBtn = [...host.querySelectorAll("button")].find(b => b.textContent === "模拟原件缺失");
+  await act(async () => { clearBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  expect(host.querySelector(".case-missing-hint")?.textContent).toContain("重新绑定原件");
+  await act(async () => { quickBtn()?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  const resultText = host.querySelector(".case-verify-result")?.textContent ?? "";
+  expect(resultText).toContain("快速通过（全量未运行）");
+  expect(resultText).not.toContain("完整通过");
+  expect(resultText).not.toContain("完整回归通过");
   act(() => root.unmount());
 });

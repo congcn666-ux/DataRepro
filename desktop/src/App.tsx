@@ -181,6 +181,59 @@ type DiffEvidence = {
   right: { label: string; reason: string };
 };
 
+type CaseItem = {
+  case_id: string;
+  sample_digest?: string;
+  positive_count?: number;
+  forbidden_count?: number;
+  left_alias?: string;
+  right_alias?: string;
+  valid: boolean;
+  error?: string;
+};
+
+type CaseCandidate = {
+  key: string;
+  label: string;
+  alias: string;
+  fingerprint: string;
+};
+
+type CaseLibraryData = {
+  cases: CaseItem[];
+  candidates: CaseCandidate[];
+  original_available: boolean;
+  original_name?: string | null;
+  original_digest?: string | null;
+  has_trial_original_backup: boolean;
+  missing_original_hint?: string | null;
+  can_save_verified: boolean;
+  readonly: boolean;
+};
+
+type CaseVerifyResult = {
+  case_id: string;
+  candidate_key: string;
+  candidate_label: string;
+  mode: string;
+  quick_conclusion: string;
+  quick_label: string;
+  quick_positives_passed: boolean;
+  quick_extra_changes: number;
+  quick_rule_failures: number;
+  full_scope_executed: boolean;
+  full_conclusion: string;
+  full_label: string;
+  combined_conclusion: string;
+  combined_label: string;
+  full_pass: boolean;
+  other_diff_keys: string[];
+  full_extra_changes: number;
+  full_rule_failures: number;
+  original_available: boolean;
+  missing_original_hint?: string | null;
+};
+
 const ROW_HEIGHT = 44;
 const VIEWPORT = 132;
 
@@ -304,6 +357,13 @@ export function App() {
     can_continue: boolean;
     has_checkpoint: boolean;
   }[]>([]);
+  const [caseOpen, setCaseOpen] = useState(false);
+  const [caseLib, setCaseLib] = useState<CaseLibraryData | null>(null);
+  const [caseIdInput, setCaseIdInput] = useState("s1_case");
+  const [selectedCaseId, setSelectedCaseId] = useState("");
+  const [selectedCandidate, setSelectedCandidate] = useState("fixed_c");
+  const [verifyResult, setVerifyResult] = useState<CaseVerifyResult | null>(null);
+  const [caseNotice, setCaseNotice] = useState("");
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -373,6 +433,24 @@ export function App() {
     setReduceNotice("");
     setReduceRunsOpen(false);
     setReduceRuns([]);
+    setCaseOpen(false);
+    setCaseLib(null);
+    setSelectedCaseId("");
+    setVerifyResult(null);
+    setCaseNotice("");
+  }
+
+  async function loadCaseLibrary() {
+    const lib = await dispatch<CaseLibraryData>("load_case_library", {});
+    setCaseLib(lib);
+    setCaseOpen(true);
+    if (lib.cases.length && !lib.cases.some(item => item.case_id === selectedCaseId)) {
+      setSelectedCaseId(lib.cases[0].case_id);
+    }
+    if (lib.candidates.length && !lib.candidates.some(item => item.key === selectedCandidate)) {
+      setSelectedCandidate(lib.candidates[0].key);
+    }
+    return lib;
   }
 
   async function loadReduceRuns() {
@@ -658,6 +736,10 @@ export function App() {
           await openAndLoad(await dispatch<ProjectMeta>("start_diff_trial", {}), "差异试用");
           await loadRunCenter();
         })}>试用差异</button>
+        <button disabled={busy} onClick={() => run(async () => {
+          await openAndLoad(await dispatch<ProjectMeta>("start_case_trial", {}), "案例试用");
+          await loadCaseLibrary();
+        })}>试用案例与修复</button>
         <button disabled={busy} onClick={() => run(async () => {
           await openAndLoad(await dispatch<ProjectMeta>("start_snapshot_diff_trial", {}), "快照差异试用");
           await loadDiffPage(0, [null], "", "", "");
@@ -1133,6 +1215,7 @@ export function App() {
       {opened ? (
         <div className="actions reduce-nav">
           <button disabled={busy} onClick={() => run(async () => { await loadReduceRuns(); })}>约简历史与恢复</button>
+          <button disabled={busy} onClick={() => run(async () => { await loadCaseLibrary(); })}>打开案例库</button>
           {reduceState && !reduceOpen ? (
             <button disabled={busy} onClick={() => run(async () => { await reopenReduceRun(reduceState.run_id); })}>回到约简任务</button>
           ) : null}
@@ -1329,6 +1412,181 @@ export function App() {
             </div>
           ) : null}
           {reduceNotice ? <p role="note">{reduceNotice}</p> : null}
+        </section>
+      ) : null}
+      {opened && caseOpen && caseLib ? (
+        <section className="case-library" aria-label="案例库与修复对照">
+          <h2>案例库与修复对照</h2>
+          <div className="filters">
+            <label>
+              案例标识
+              <input
+                value={caseIdInput}
+                onChange={event => setCaseIdInput(event.target.value)}
+              />
+            </label>
+            <button
+              disabled={busy || readonly || !caseLib.can_save_verified}
+              onClick={() => run(async () => {
+                const saved = await dispatch<{ case_id: string; positive_count: number }>("save_verified_case", {
+                  case_id: caseIdInput.trim() || "s1_case",
+                });
+                setSelectedCaseId(saved.case_id);
+                setCaseNotice(`已保存已复验案例 ${saved.case_id}（正向预期 ${saved.positive_count} 项，缺陷版反证通过）`);
+                await loadCaseLibrary();
+              })}
+            >
+              保存已复验案例
+            </button>
+          </div>
+          <div className="case-original-bar">
+            {caseLib.original_available ? (
+              <>
+                <p>原件已绑定：{caseLib.original_name} · {caseLib.original_digest}</p>
+                <div className="actions">
+                  <button
+                    disabled={busy}
+                    onClick={() => run(async () => {
+                      const res = await dispatch<{ hint: string }>("bind_case_original", { action: "clear" });
+                      setCaseNotice(res.hint);
+                      await loadCaseLibrary();
+                    })}
+                  >
+                    模拟原件缺失
+                  </button>
+                  <button
+                    disabled={busy}
+                    onClick={() => run(async () => {
+                      const picked = await dispatch<{ artifact_id: string; file_name: string }>("pick_input", {});
+                      await dispatch("bind_case_original", { action: "artifact", artifact_id: picked.artifact_id });
+                      setCaseNotice(`已重新绑定原件 ${picked.file_name}`);
+                      await loadCaseLibrary();
+                    })}
+                  >
+                    重选原件
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="case-missing-hint">{caseLib.missing_original_hint ?? "原件缺失，请重新绑定原件；当前仍可执行快速验证"}</p>
+                <div className="actions">
+                  {caseLib.has_trial_original_backup ? (
+                    <button
+                      disabled={busy}
+                      onClick={() => run(async () => {
+                        const res = await dispatch<{ original_name: string }>("bind_case_original", { action: "restore_trial" });
+                        setCaseNotice(`已重新绑定原件 ${res.original_name}`);
+                        await loadCaseLibrary();
+                      })}
+                    >
+                      重新绑定原件
+                    </button>
+                  ) : null}
+                  <button
+                    disabled={busy}
+                    onClick={() => run(async () => {
+                      const picked = await dispatch<{ artifact_id: string; file_name: string }>("pick_input", {});
+                      await dispatch("bind_case_original", { action: "artifact", artifact_id: picked.artifact_id });
+                      setCaseNotice(`已重新绑定原件 ${picked.file_name}`);
+                      await loadCaseLibrary();
+                    })}
+                  >
+                    选择本地原件
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+          {caseLib.cases.length ? (
+            <div className="filters case-verify-bar">
+              <label>
+                已发布案例
+                <select
+                  value={selectedCaseId || caseLib.cases[0].case_id}
+                  onChange={event => setSelectedCaseId(event.target.value)}
+                >
+                  {caseLib.cases.map(item => (
+                    <option key={item.case_id} value={item.case_id}>
+                      {item.valid
+                        ? `${item.case_id}（正向 ${item.positive_count} · 禁复发 ${item.forbidden_count}）`
+                        : `${item.case_id}（校验失败）`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                候选版本 C
+                <select
+                  value={selectedCandidate}
+                  onChange={event => setSelectedCandidate(event.target.value)}
+                >
+                  {caseLib.candidates.map(item => (
+                    <option key={item.key} value={item.key}>{item.label}</option>
+                  ))}
+                </select>
+              </label>
+              <button
+                disabled={busy}
+                onClick={() => run(async () => {
+                  const targetCase = selectedCaseId || caseLib.cases[0].case_id;
+                  const result = await dispatch<CaseVerifyResult>("verify_case", {
+                    case_id: targetCase,
+                    candidate_key: selectedCandidate,
+                    mode: "quick",
+                  });
+                  setVerifyResult(result);
+                  setCaseNotice(`精简验证完成：${result.combined_label}`);
+                })}
+              >
+                精简快速验证
+              </button>
+              <button
+                disabled={busy}
+                onClick={() => run(async () => {
+                  const targetCase = selectedCaseId || caseLib.cases[0].case_id;
+                  const result = await dispatch<CaseVerifyResult>("verify_case", {
+                    case_id: targetCase,
+                    candidate_key: selectedCandidate,
+                    mode: "full",
+                  });
+                  setVerifyResult(result);
+                  setCaseNotice(`修复对照完成：${result.combined_label}`);
+                })}
+              >
+                完整修复验证
+              </button>
+            </div>
+          ) : (
+            <p>尚无已保存的正式案例，请先点击“保存已复验案例”</p>
+          )}
+          {verifyResult ? (
+            <div className="case-verify-result">
+              <p className="verify-combined">
+                综合结论：{verifyResult.combined_label} · 候选 {verifyResult.candidate_label}
+              </p>
+              <p className="verify-quick">
+                精简样本：{verifyResult.quick_label} · 正向预期 {verifyResult.quick_positives_passed ? "通过" : "失败"} · 额外变化 {verifyResult.quick_extra_changes} · 规则失败 {verifyResult.quick_rule_failures}
+              </p>
+              <p className="verify-full">
+                全量原表：{verifyResult.full_label} · 全量已执行 {verifyResult.full_scope_executed ? "是" : "否"} · 额外变化 {verifyResult.full_extra_changes} · 规则失败 {verifyResult.full_rule_failures}
+              </p>
+              {verifyResult.missing_original_hint ? (
+                <p className="case-missing-hint">{verifyResult.missing_original_hint}</p>
+              ) : null}
+              <div className="verify-other-diffs">
+                <p>其他差异：{verifyResult.other_diff_keys.length ? `${verifyResult.other_diff_keys.length} 项` : "无其他差异"}</p>
+                {verifyResult.other_diff_keys.length ? (
+                  <ul>
+                    {verifyResult.other_diff_keys.map(key => (
+                      <li key={key}>{key}</li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+          {caseNotice ? <p role="note">{caseNotice}</p> : null}
         </section>
       ) : null}
     </main>
