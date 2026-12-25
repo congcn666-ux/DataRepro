@@ -167,6 +167,7 @@ try {
   await clickText("试用差异");
   await driver.wait(async () => (await driver.findElement(By.css('[role="status"]')).getText()).includes("差异试用"), 15000);
   await driver.wait(async () => (await textOf(".run-center")).includes("指纹 sha256:"), 15000);
+  await driver.wait(async () => await buttonEnabled("核对指纹"), 10000);
   await clickText("核对指纹");
   await driver.wait(async () => (await textOf(".run-center")).includes("两侧指纹可复用") && await buttonEnabled("开始运行"), 10000);
   await clickText("开始运行");

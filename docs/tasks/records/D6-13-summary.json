@@ -1,0 +1,331 @@
+{
+  "cases": [
+    "F16-T01",
+    "E12"
+  ],
+  "differences": [],
+  "scenarios": [
+    {
+      "cli": {
+        "business_counts": {
+          "added_keys": 0,
+          "allowed_change_fields": 0,
+          "allowed_only_keys": 0,
+          "ambiguous_groups": 0,
+          "identical_keys": 10,
+          "ignored_field_count": 1,
+          "left_blocking_assertion_failures": 0,
+          "missing_keys": 0,
+          "modified_fields": 0,
+          "modified_keys": 0,
+          "right_blocking_assertion_failures": 0
+        },
+        "exit_code": 0,
+        "includes_raw_values": false,
+        "masking_applied": true,
+        "mode": "snapshot_only",
+        "outcome": "identical",
+        "reduction_allowed": false,
+        "status": "completed",
+        "total_diff_items": 0,
+        "unexecuted_steps": [
+          "dual_import_execution",
+          "auto_reduction"
+        ]
+      },
+      "desktop": {
+        "business_counts": {
+          "added_keys": 0,
+          "allowed_change_fields": 0,
+          "allowed_only_keys": 0,
+          "ambiguous_groups": 0,
+          "identical_keys": 10,
+          "ignored_field_count": 1,
+          "left_blocking_assertion_failures": 0,
+          "missing_keys": 0,
+          "modified_fields": 0,
+          "modified_keys": 0,
+          "right_blocking_assertion_failures": 0
+        },
+        "exit_code": 0,
+        "includes_raw_values": false,
+        "masking_applied": true,
+        "mode": "snapshot_only",
+        "outcome": "identical",
+        "reduction_allowed": false,
+        "status": "completed",
+        "total_diff_items": 0,
+        "unexecuted_steps": [
+          "dual_import_execution",
+          "auto_reduction"
+        ]
+      },
+      "equal": true,
+      "offline_report": {
+        "business_counts": {
+          "added_keys": 0,
+          "allowed_change_fields": 0,
+          "allowed_only_keys": 0,
+          "ambiguous_groups": 0,
+          "identical_keys": 10,
+          "ignored_field_count": 1,
+          "left_blocking_assertion_failures": 0,
+          "missing_keys": 0,
+          "modified_fields": 0,
+          "modified_keys": 0,
+          "right_blocking_assertion_failures": 0
+        },
+        "exit_code": 0,
+        "includes_raw_values": false,
+        "masking_applied": true,
+        "mode": "snapshot_only",
+        "outcome": "identical",
+        "reduction_allowed": false,
+        "status": "completed",
+        "total_diff_items": 0,
+        "unexecuted_steps": [
+          "dual_import_execution",
+          "auto_reduction"
+        ]
+      },
+      "scenario": "S0"
+    },
+    {
+      "cli": {
+        "business_counts": {
+          "added_keys": 0,
+          "allowed_change_fields": 0,
+          "allowed_only_keys": 0,
+          "ambiguous_groups": 0,
+          "identical_keys": 998,
+          "ignored_field_count": 1,
+          "left_blocking_assertion_failures": 0,
+          "missing_keys": 1,
+          "modified_fields": 4,
+          "modified_keys": 1,
+          "right_blocking_assertion_failures": 0
+        },
+        "exit_code": 1,
+        "includes_raw_values": false,
+        "masking_applied": true,
+        "mode": "dual_import",
+        "outcome": "unapproved_differences",
+        "reduction_allowed": true,
+        "status": "completed",
+        "total_diff_items": 5,
+        "unexecuted_steps": [
+          "auto_reduction"
+        ]
+      },
+      "desktop": {
+        "business_counts": {
+          "added_keys": 0,
+          "allowed_change_fields": 0,
+          "allowed_only_keys": 0,
+          "ambiguous_groups": 0,
+          "identical_keys": 998,
+          "ignored_field_count": 1,
+          "left_blocking_assertion_failures": 0,
+          "missing_keys": 1,
+          "modified_fields": 4,
+          "modified_keys": 1,
+          "right_blocking_assertion_failures": 0
+        },
+        "exit_code": 1,
+        "includes_raw_values": false,
+        "masking_applied": true,
+        "mode": "dual_import",
+        "outcome": "unapproved_differences",
+        "reduction_allowed": true,
+        "status": "completed",
+        "total_diff_items": 5,
+        "unexecuted_steps": [
+          "auto_reduction"
+        ]
+      },
+      "equal": true,
+      "offline_report": {
+        "business_counts": {
+          "added_keys": 0,
+          "allowed_change_fields": 0,
+          "allowed_only_keys": 0,
+          "ambiguous_groups": 0,
+          "identical_keys": 998,
+          "ignored_field_count": 1,
+          "left_blocking_assertion_failures": 0,
+          "missing_keys": 1,
+          "modified_fields": 4,
+          "modified_keys": 1,
+          "right_blocking_assertion_failures": 0
+        },
+        "exit_code": 1,
+        "includes_raw_values": false,
+        "masking_applied": true,
+        "mode": "dual_import",
+        "outcome": "unapproved_differences",
+        "reduction_allowed": true,
+        "status": "completed",
+        "total_diff_items": 5,
+        "unexecuted_steps": [
+          "auto_reduction"
+        ]
+      },
+      "scenario": "S1"
+    },
+    {
+      "cli": {
+        "business_counts": null,
+        "exit_code": 3,
+        "includes_raw_values": false,
+        "masking_applied": true,
+        "mode": "dual_import",
+        "outcome": "error",
+        "reduction_allowed": false,
+        "status": "failed",
+        "total_diff_items": 0,
+        "unexecuted_steps": [
+          "snapshot_diff_merge",
+          "auto_reduction"
+        ]
+      },
+      "desktop": {
+        "business_counts": null,
+        "exit_code": 3,
+        "includes_raw_values": false,
+        "masking_applied": true,
+        "mode": "dual_import",
+        "outcome": "error",
+        "reduction_allowed": false,
+        "status": "failed",
+        "total_diff_items": 0,
+        "unexecuted_steps": [
+          "snapshot_diff_merge",
+          "auto_reduction"
+        ]
+      },
+      "equal": true,
+      "offline_report": {
+        "business_counts": null,
+        "exit_code": 3,
+        "includes_raw_values": false,
+        "masking_applied": true,
+        "mode": "dual_import",
+        "outcome": "error",
+        "reduction_allowed": false,
+        "status": "failed",
+        "total_diff_items": 0,
+        "unexecuted_steps": [
+          "snapshot_diff_merge",
+          "auto_reduction"
+        ]
+      },
+      "scenario": "S3"
+    },
+    {
+      "cases": [
+        {
+          "candidate": "defect_b",
+          "cli": {
+            "combined_conclusion": "original_issue_remains",
+            "extra_change_count": 2,
+            "full_conclusion": "original_issue_remains",
+            "full_pass": false,
+            "full_scope_executed": true,
+            "quick_conclusion": "original_issue_remains",
+            "rule_failure_count": 0
+          },
+          "desktop": {
+            "combined_conclusion": "original_issue_remains",
+            "extra_change_count": 2,
+            "full_conclusion": "original_issue_remains",
+            "full_pass": false,
+            "full_scope_executed": true,
+            "quick_conclusion": "original_issue_remains",
+            "rule_failure_count": 0
+          },
+          "equal": true,
+          "offline_report": {
+            "combined_conclusion": "original_issue_remains",
+            "extra_change_count": 2,
+            "full_conclusion": "original_issue_remains",
+            "full_pass": false,
+            "full_scope_executed": true,
+            "quick_conclusion": "original_issue_remains",
+            "rule_failure_count": 0
+          }
+        },
+        {
+          "candidate": "fixed_c",
+          "cli": {
+            "combined_conclusion": "full_pass",
+            "extra_change_count": 0,
+            "full_conclusion": "full_item_pass",
+            "full_pass": true,
+            "full_scope_executed": true,
+            "quick_conclusion": "quick_pass",
+            "rule_failure_count": 0
+          },
+          "desktop": {
+            "combined_conclusion": "full_pass",
+            "extra_change_count": 0,
+            "full_conclusion": "full_item_pass",
+            "full_pass": true,
+            "full_scope_executed": true,
+            "quick_conclusion": "quick_pass",
+            "rule_failure_count": 0
+          },
+          "equal": true,
+          "offline_report": {
+            "combined_conclusion": "full_pass",
+            "extra_change_count": 0,
+            "full_conclusion": "full_item_pass",
+            "full_pass": true,
+            "full_scope_executed": true,
+            "quick_conclusion": "quick_pass",
+            "rule_failure_count": 0
+          }
+        },
+        {
+          "candidate": "partial_c",
+          "cli": {
+            "combined_conclusion": "new_errors",
+            "extra_change_count": 1,
+            "full_conclusion": "new_errors",
+            "full_pass": false,
+            "full_scope_executed": true,
+            "quick_conclusion": "quick_pass",
+            "rule_failure_count": 0
+          },
+          "desktop": {
+            "combined_conclusion": "new_errors",
+            "extra_change_count": 1,
+            "full_conclusion": "new_errors",
+            "full_pass": false,
+            "full_scope_executed": true,
+            "quick_conclusion": "quick_pass",
+            "rule_failure_count": 0
+          },
+          "equal": true,
+          "offline_report": {
+            "combined_conclusion": "new_errors",
+            "extra_change_count": 1,
+            "full_conclusion": "new_errors",
+            "full_pass": false,
+            "full_scope_executed": true,
+            "quick_conclusion": "quick_pass",
+            "rule_failure_count": 0
+          }
+        }
+      ],
+      "equal": true,
+      "scenario": "S5"
+    }
+  ],
+  "stripped_fields": [
+    "timestamp",
+    "run_id",
+    "report_id",
+    "local_path"
+  ],
+  "task": "D6-13"
+}

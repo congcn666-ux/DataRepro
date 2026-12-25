@@ -29,7 +29,7 @@ try {
     Invoke-DesktopTool npm.cmd @('test')
     Push-Location (Join-Path $PSScriptRoot '..')
     try {
-        Invoke-DesktopTool cargo @('build', '--locked', '-p', 'datarepro-sample-adapter', '--bins')
+        Invoke-DesktopTool cargo @('build', '--locked', '-p', 'datarepro-cli', '-p', 'datarepro-sample-adapter', '--bins')
     } finally {
         Pop-Location
     }
