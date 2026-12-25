@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D6-10](docs/tasks/records/D6-10.md) 远端检查已通过，合入 PR #44 后从 main 开始 [D6-11](docs/tasks/D6.md#d6-11)。
+**下一步**　在 `feat/d6-11-case-verify` 实现并验证 [D6-11](docs/tasks/records/D6-11.md) 案例库与修复对照页面（保存已复验案例、选择 B/全修复 C/局部修复 C、区分精简/全量/其他差异、缺原件引导重绑与快速通过不出现完整通过标签）。
 
 ## 换模型先核对
 
