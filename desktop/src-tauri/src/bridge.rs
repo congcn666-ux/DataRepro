@@ -70,6 +70,7 @@ pub struct Bridge {
     pub(crate) trial_root: std::path::PathBuf,
     pub(crate) adapters: crate::run_center::AdapterFiles,
     pub(crate) jobs_active: bool,
+    pub(crate) workbench: crate::diff_workbench::WorkbenchState,
 }
 
 impl Bridge {
@@ -91,6 +92,7 @@ impl Bridge {
             trial_root,
             adapters: crate::run_center::AdapterFiles::default(),
             jobs_active: false,
+            workbench: crate::diff_workbench::WorkbenchState::default(),
         }
     }
     pub fn register_dir(&mut self, path: std::path::PathBuf) -> Result<String, String> {
@@ -424,6 +426,21 @@ impl Bridge {
                 let data = crate::run_center::handle(self, req.operation.as_str(), &req.params)?;
                 let mut response =
                     CommandEnvelope::ok(req.operation.clone(), "已处理运行中心请求", &data);
+                response.request_id.clone_from(&req.request_id);
+                Ok(response)
+            }
+            "start_diff_trial"
+            | "start_snapshot_diff_trial"
+            | "start_ambiguous_diff_trial"
+            | "load_diff_workbench"
+            | "select_diff"
+            | "preview_diff_target"
+            | "load_diff_evidence"
+            | "start_replay" => {
+                let data =
+                    crate::diff_workbench::handle(self, req.operation.as_str(), &req.params)?;
+                let mut response =
+                    CommandEnvelope::ok(req.operation.clone(), "已处理差异工作台请求", &data);
                 response.request_id.clone_from(&req.request_id);
                 Ok(response)
             }

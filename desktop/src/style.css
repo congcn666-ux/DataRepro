@@ -84,3 +84,32 @@ button:disabled { opacity: 0.6; }
 .run-center h2 { font-size: 1.1rem; margin: 0 0 0.75rem; }
 .run-center p { margin: 0.35rem 0; }
 .close-prompt { margin: 0.75rem 0; }
+.diff-workbench {
+  width: min(42rem, 100%);
+  margin-top: 1.75rem;
+  text-align: left;
+}
+.diff-workbench h2 { font-size: 1.1rem; margin: 0 0 0.75rem; }
+.diff-workbench select, .diff-workbench input[type="text"], .diff-workbench input:not([type]) {
+  margin-left: 0.4rem;
+  font: inherit;
+}
+.diff-viewport {
+  height: 132px;
+  overflow: auto;
+  border: 1px solid #c5d0de;
+  background: #fff;
+  margin: 0.75rem 0;
+}
+.diff-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0 0.6rem;
+  box-sizing: border-box;
+}
+.diff-preview, .diff-evidence { margin-top: 0.75rem; }

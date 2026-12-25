@@ -140,6 +140,41 @@ type RunCenter = {
   } | null;
 };
 
+type DiffRow = {
+  diff_id: string;
+  kind: string;
+  kind_label: string;
+  key: string;
+  field?: string | null;
+  left_label: string;
+  right_label: string;
+  selected: boolean;
+  replay_blocked?: boolean;
+};
+
+type DiffPage = {
+  run_id: string;
+  mode: string;
+  page_size: number;
+  total_matched: number;
+  has_more: boolean;
+  next_cursor?: string | null;
+  items: DiffRow[];
+  selected_ids: string[];
+  selected_count: number;
+  hidden_count: number;
+  replay_allowed: boolean;
+  snapshot_blocks_replay: boolean;
+};
+
+type DiffEvidence = {
+  left: { label: string; reason: string };
+  right: { label: string; reason: string };
+};
+
+const ROW_HEIGHT = 44;
+const VIEWPORT = 132;
+
 const sideText = (label: string, side?: RunSide | null) => {
   if (!side) return `${label} 未选择`;
   if (!side.reusable) return `${label} ${side.alias} · ${side.block_reason ?? "阻止复用"}`;
@@ -223,6 +258,17 @@ export function App() {
   const [center, setCenter] = useState<RunCenter | null>(null);
   const [runNotice, setRunNotice] = useState("");
   const [selfCheck, setSelfCheck] = useState("");
+  const [diffOpen, setDiffOpen] = useState(false);
+  const [diffPage, setDiffPage] = useState<DiffPage | null>(null);
+  const [diffKind, setDiffKind] = useState("");
+  const [diffKey, setDiffKey] = useState("");
+  const [diffField, setDiffField] = useState("");
+  const [diffCursors, setDiffCursors] = useState<(string | null)[]>([null]);
+  const [diffPageIndex, setDiffPageIndex] = useState(0);
+  const [diffScroll, setDiffScroll] = useState(0);
+  const [diffPreview, setDiffPreview] = useState("");
+  const [diffEvidence, setDiffEvidence] = useState("");
+  const [diffNotice, setDiffNotice] = useState("");
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -273,12 +319,39 @@ export function App() {
     setCenter(null);
     setRunNotice("");
     setSelfCheck("");
+    setDiffOpen(false);
+    setDiffPage(null);
+    setDiffKind("");
+    setDiffKey("");
+    setDiffField("");
+    setDiffCursors([null]);
+    setDiffPageIndex(0);
+    setDiffScroll(0);
+    setDiffPreview("");
+    setDiffEvidence("");
+    setDiffNotice("");
   }
 
   async function loadRunCenter() {
     const next = await dispatch<RunCenter>("load_run_center", {});
     setCenter(next);
     setRunOpen(true);
+    return next;
+  }
+
+  async function loadDiffPage(index = diffPageIndex, cursors = diffCursors, kind = diffKind, key = diffKey, field = diffField) {
+    const cursor = cursors[index] ?? null;
+    const next = await dispatch<DiffPage>("load_diff_workbench", {
+      page_size: 2,
+      ...(kind ? { kinds: [kind] } : {}),
+      ...(key.trim() ? { key_query: key.trim() } : {}),
+      ...(field.trim() ? { field: field.trim() } : {}),
+      ...(cursor ? { cursor } : {}),
+    });
+    setDiffPage(next);
+    setDiffOpen(true);
+    setDiffPageIndex(index);
+    setDiffCursors(cursors);
     return next;
   }
 
@@ -445,6 +518,18 @@ export function App() {
           await openAndLoad(await dispatch<ProjectMeta>("start_run_trial", {}), "运行试用");
           await loadRunCenter();
         })}>试用运行</button>
+        <button disabled={busy} onClick={() => run(async () => {
+          await openAndLoad(await dispatch<ProjectMeta>("start_diff_trial", {}), "差异试用");
+          await loadRunCenter();
+        })}>试用差异</button>
+        <button disabled={busy} onClick={() => run(async () => {
+          await openAndLoad(await dispatch<ProjectMeta>("start_snapshot_diff_trial", {}), "快照差异试用");
+          await loadDiffPage(0, [null], "", "", "");
+        })}>试用快照差异</button>
+        <button disabled={busy} onClick={() => run(async () => {
+          await openAndLoad(await dispatch<ProjectMeta>("start_ambiguous_diff_trial", {}), "歧义差异试用");
+          await loadDiffPage(0, [null], "", "", "");
+        })}>试用歧义差异</button>
       </div>
       {opened ? (
         <section className="history" aria-label="运行历史">
@@ -795,6 +880,99 @@ export function App() {
             })}>尝试关闭</button>
           </div>
           {runNotice ? <p role="note">{runNotice}</p> : null}
+          {center.run?.show_diffs ? (
+            <button disabled={busy} onClick={() => run(async () => {
+              await loadDiffPage(0, [null], "", "", "");
+            })}>打开差异工作台</button>
+          ) : null}
+        </section>
+      ) : null}
+      {opened && diffOpen && diffPage ? (
+        <section className="diff-workbench" aria-label="差异工作台">
+          <h2>差异工作台</h2>
+          <form className="filters" onSubmit={event => {
+            event.preventDefault();
+            void run(async () => {
+              await loadDiffPage(0, [null]);
+            });
+          }}>
+            <label>
+              类别
+              <select value={diffKind} onChange={event => setDiffKind(event.target.value)}>
+                <option value="">全部</option>
+                <option value="missing">缺失</option>
+                <option value="added">新增</option>
+                <option value="modified">修改</option>
+                <option value="ambiguous_group">歧义组</option>
+              </select>
+            </label>
+            <label>
+              键
+              <input value={diffKey} onChange={event => setDiffKey(event.target.value)} />
+            </label>
+            <label>
+              字段
+              <input value={diffField} onChange={event => setDiffField(event.target.value)} />
+            </label>
+            <button disabled={busy} type="submit">筛选差异</button>
+          </form>
+          <p>已选 {diffPage.selected_count} 项 · 隐藏 {diffPage.hidden_count} 项 · 匹配 {diffPage.total_matched} 项</p>
+          <div
+            className="diff-viewport"
+            onScroll={event => setDiffScroll(event.currentTarget.scrollTop)}
+          >
+            <div style={{ height: diffPage.items.length * ROW_HEIGHT, position: "relative" }}>
+              {diffPage.items.map((item, index) => {
+                const top = index * ROW_HEIGHT;
+                const visible = top + ROW_HEIGHT >= diffScroll && top <= diffScroll + VIEWPORT;
+                if (!visible) return null;
+                return (
+                  <label key={item.diff_id} className="diff-row" style={{ top }}>
+                    <input
+                      type="checkbox"
+                      checked={item.selected}
+                      disabled={busy}
+                      onChange={event => {
+                        const selected = event.target.checked;
+                        void run(async () => {
+                          await dispatch("select_diff", { diff_id: item.diff_id, selected });
+                          await loadDiffPage();
+                        });
+                      }}
+                    />
+                    {item.kind_label} · {item.key}{item.field ? ` · ${item.field}` : ""} · 左 {item.left_label} · 右 {item.right_label}
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+          <div className="actions">
+            <button disabled={busy || diffPageIndex === 0} onClick={() => run(async () => {
+              await loadDiffPage(diffPageIndex - 1);
+            })}>上一页</button>
+            <button disabled={busy || !diffPage.has_more} onClick={() => run(async () => {
+              const nextCursors = diffCursors.slice(0, diffPageIndex + 1);
+              nextCursors.push(diffPage.next_cursor ?? null);
+              await loadDiffPage(diffPageIndex + 1, nextCursors);
+            })}>下一页</button>
+            <button disabled={busy} onClick={() => run(async () => {
+              const preview = await dispatch<{ preview: string }>("preview_diff_target", {});
+              setDiffPreview(preview.preview);
+            })}>预览目标</button>
+            <button disabled={busy} onClick={() => run(async () => {
+              const first = diffPage.items.find(item => item.selected) ?? diffPage.items[0];
+              if (!first) throw new Error("没有可查看的差异");
+              const evidence = await dispatch<DiffEvidence>("load_diff_evidence", { diff_id: first.diff_id });
+              setDiffEvidence(`左 ${evidence.left.label} · ${evidence.left.reason}；右 ${evidence.right.label} · ${evidence.right.reason}`);
+            })}>查看证据</button>
+            <button disabled={busy} onClick={() => run(async () => {
+              const result = await dispatch<{ reason: string }>("start_replay", {});
+              setDiffNotice(result.reason);
+            })}>启动重放</button>
+          </div>
+          {diffPreview ? <p className="diff-preview">{diffPreview}</p> : null}
+          {diffEvidence ? <p className="diff-evidence">{diffEvidence}</p> : null}
+          {diffNotice ? <p role="note">{diffNotice}</p> : null}
         </section>
       ) : null}
     </main>
