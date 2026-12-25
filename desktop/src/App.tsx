@@ -234,6 +234,67 @@ type CaseVerifyResult = {
   missing_original_hint?: string | null;
 };
 
+type ReportCenterData = {
+  runs: {
+    run_id: string;
+    mode: string;
+    status: string;
+    outcome: string;
+    baseline_label: string;
+    candidate_label: string;
+    total_diff_items: number;
+    missing_count: number;
+    replayable: boolean;
+    replay_label: string;
+  }[];
+  selected_run_id?: string | null;
+  detail?: {
+    run_id: string;
+    mode: string;
+    status: string;
+    outcome: string;
+    total_diff_items: number;
+    shown_diff_items: number;
+    truncated: boolean;
+    unexecuted_steps: string[];
+    limitations: string[];
+    missing_artifacts: { kind: string; id: string; label: string; detail: string }[];
+    has_missing_artifacts: boolean;
+    replayable: boolean;
+    replay_label: string;
+    masked_items: string[];
+    sensitive_attachment_warning: string;
+  } | null;
+  exported_reports: {
+    report_id: string;
+    run_id: string;
+    dir_label: string;
+    file_stem: string;
+    includes_raw_values: boolean;
+    masking_applied: boolean;
+    has_html: boolean;
+    has_json: boolean;
+    generated_at: string;
+  }[];
+  trial: boolean;
+};
+
+type LocalReportSummary = {
+  report_id: string;
+  dir_label: string;
+  file_stem: string;
+  run_id: string;
+  mode: string;
+  outcome: string;
+  masking_applied: boolean;
+  includes_raw_values: boolean;
+  total_diff_items: number;
+  shown_diff_items: number;
+  json_digest: string;
+  html_readable: boolean;
+  html_digest?: string | null;
+};
+
 const ROW_HEIGHT = 44;
 const VIEWPORT = 132;
 
@@ -364,6 +425,15 @@ export function App() {
   const [selectedCandidate, setSelectedCandidate] = useState("fixed_c");
   const [verifyResult, setVerifyResult] = useState<CaseVerifyResult | null>(null);
   const [caseNotice, setCaseNotice] = useState("");
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportCenter, setReportCenter] = useState<ReportCenterData | null>(null);
+  const [reportSlot, setReportSlot] = useState("export_a");
+  const [reportStem, setReportStem] = useState("s1_report");
+  const [reportDir, setReportDir] = useState<{ dir_id: string; dir_name: string } | null>(null);
+  const [includeRaw, setIncludeRaw] = useState(false);
+  const [confirmSensitive, setConfirmSensitive] = useState(false);
+  const [localSummary, setLocalSummary] = useState<LocalReportSummary | null>(null);
+  const [reportNotice, setReportNotice] = useState("");
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -438,6 +508,22 @@ export function App() {
     setSelectedCaseId("");
     setVerifyResult(null);
     setCaseNotice("");
+    setReportOpen(false);
+    setReportCenter(null);
+    setReportDir(null);
+    setIncludeRaw(false);
+    setConfirmSensitive(false);
+    setLocalSummary(null);
+    setReportNotice("");
+  }
+
+  async function loadReportCenter(runId?: string) {
+    const data = await dispatch<ReportCenterData>("load_report_center", {
+      ...(runId ? { run_id: runId } : {}),
+    });
+    setReportCenter(data);
+    setReportOpen(true);
+    return data;
   }
 
   async function loadCaseLibrary() {
@@ -1216,6 +1302,7 @@ export function App() {
         <div className="actions reduce-nav">
           <button disabled={busy} onClick={() => run(async () => { await loadReduceRuns(); })}>约简历史与恢复</button>
           <button disabled={busy} onClick={() => run(async () => { await loadCaseLibrary(); })}>打开案例库</button>
+          <button disabled={busy} onClick={() => run(async () => { await loadReportCenter(); })}>历史报告与导出</button>
           {reduceState && !reduceOpen ? (
             <button disabled={busy} onClick={() => run(async () => { await reopenReduceRun(reduceState.run_id); })}>回到约简任务</button>
           ) : null}
@@ -1587,6 +1674,179 @@ export function App() {
             </div>
           ) : null}
           {caseNotice ? <p role="note">{caseNotice}</p> : null}
+        </section>
+      ) : null}
+      {opened && reportOpen && reportCenter ? (
+        <section className="report-center" aria-label="历史报告与导出确认">
+          <h2>历史报告与导出确认</h2>
+          {reportCenter.runs.length ? (
+            <div className="filters">
+              <label>
+                历史运行
+                <select
+                  value={reportCenter.selected_run_id ?? reportCenter.runs[0].run_id}
+                  onChange={event => {
+                    const nextId = event.target.value;
+                    void run(async () => { await loadReportCenter(nextId); });
+                  }}
+                >
+                  {reportCenter.runs.map(item => (
+                    <option key={item.run_id} value={item.run_id}>
+                      {item.run_id} · {item.baseline_label}/{item.candidate_label} · {item.replay_label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          ) : (
+            <p>尚无已完成的可导出运行</p>
+          )}
+          {reportCenter.detail ? (
+            <>
+              <p className="report-scope">
+                报告范围：{reportCenter.detail.mode} · 状态 {reportCenter.detail.status} · 结论 {reportCenter.detail.outcome} · 差异 {reportCenter.detail.total_diff_items} 项（预览 {reportCenter.detail.shown_diff_items} 项）
+              </p>
+              <p className="report-replay">复跑状态：{reportCenter.detail.replay_label}</p>
+              <p className="report-sensitive-warning">{reportCenter.detail.sensitive_attachment_warning}</p>
+              <ul className="report-masked" aria-label="默认遮盖项">
+                {reportCenter.detail.masked_items.map(item => (
+                  <li key={item}>默认遮盖：{item}</li>
+                ))}
+              </ul>
+              {reportCenter.detail.missing_artifacts.length ? (
+                <ul className="report-missing" aria-label="缺失制品定位">
+                  {reportCenter.detail.missing_artifacts.map(item => (
+                    <li key={`${item.kind}-${item.id}`}>{item.label} · {item.detail}</li>
+                  ))}
+                </ul>
+              ) : null}
+              <div className="filters report-export-bar">
+                <label>
+                  导出目录槽位
+                  <input
+                    value={reportSlot}
+                    onChange={event => {
+                      setReportDir(null);
+                      setReportSlot(event.target.value);
+                    }}
+                  />
+                </label>
+                <label>
+                  文件名
+                  <input
+                    value={reportStem}
+                    onChange={event => setReportStem(event.target.value)}
+                  />
+                </label>
+                <button
+                  disabled={busy}
+                  onClick={() => run(async () => {
+                    const dir = await dispatch<{ dir_id: string; dir_name: string }>("pick_project_dir", {});
+                    setReportDir(dir);
+                    setReportNotice(`已选择外部导出目录 ${dir.dir_name}`);
+                  })}
+                >
+                  选择导出目录
+                </button>
+              </div>
+              <div className="filters">
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={includeRaw}
+                    onChange={event => {
+                      setIncludeRaw(event.target.checked);
+                      if (!event.target.checked) setConfirmSensitive(false);
+                    }}
+                  />
+                  包含字段原值（默认关闭）
+                </label>
+                {includeRaw ? (
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={confirmSensitive}
+                      onChange={event => setConfirmSensitive(event.target.checked)}
+                    />
+                    已确认敏感数据风险
+                  </label>
+                ) : null}
+              </div>
+              <div className="actions">
+                <button
+                  disabled={busy}
+                  onClick={() => run(async () => {
+                    const res = await dispatch<{
+                      report_id: string;
+                      dir_label: string;
+                      file_stem: string;
+                      masking_applied: boolean;
+                      contains_attachments: boolean;
+                    }>("export_report", {
+                      run_id: reportCenter.detail!.run_id,
+                      ...(reportDir ? { dir_id: reportDir.dir_id } : { slot: reportSlot.trim() || "export_a" }),
+                      file_stem: reportStem.trim() || "s1_report",
+                      format: "both",
+                      include_raw_values: includeRaw,
+                      confirm_sensitive: confirmSensitive,
+                    });
+                    setReportNotice(
+                      `已导出离线报告 ${res.dir_label}/${res.file_stem}（${res.masking_applied ? "默认遮盖，不含原附件与原值" : "含显式确认原值"}）`,
+                    );
+                    await loadReportCenter(reportCenter.detail!.run_id);
+                  })}
+                >
+                  导出离线报告
+                </button>
+                {reportCenter.trial && !reportCenter.detail.has_missing_artifacts ? (
+                  <button
+                    disabled={busy}
+                    onClick={() => run(async () => {
+                      await dispatch("simulate_missing_artifact", {
+                        run_id: reportCenter.detail!.run_id,
+                        target: "diffs",
+                      });
+                      setReportNotice("已模拟差异制品缺失");
+                      await loadReportCenter(reportCenter.detail!.run_id);
+                    })}
+                  >
+                    模拟差异制品缺失
+                  </button>
+                ) : null}
+              </div>
+            </>
+          ) : null}
+          {reportCenter.exported_reports.length ? (
+            <ul className="exported-reports" aria-label="已导出报告">
+              {reportCenter.exported_reports.map(item => (
+                <li key={item.report_id}>
+                  <span>
+                    {item.dir_label}/{item.file_stem} · {item.masking_applied ? "默认脱敏" : "含原值"} · HTML {item.has_html ? "就绪" : "缺失"} · JSON {item.has_json ? "就绪" : "缺失"}
+                  </span>
+                  <button
+                    disabled={busy}
+                    onClick={() => run(async () => {
+                      const summary = await dispatch<LocalReportSummary>("open_local_report_summary", {
+                        report_id: item.report_id,
+                      });
+                      setLocalSummary(summary);
+                    })}
+                  >
+                    打开本地摘要
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {localSummary ? (
+            <div className="local-report-summary">
+              <p>
+                本地摘要：{localSummary.dir_label}/{localSummary.file_stem} · 运行 {localSummary.run_id} · {localSummary.masking_applied ? "已默认遮盖" : "含原值"} · HTML {localSummary.html_readable ? "可读" : "不可读"}
+              </p>
+              <p>差异总数 {localSummary.total_diff_items} 项 · JSON 摘要 {localSummary.json_digest}</p>
+            </div>
+          ) : null}
+          {reportNotice ? <p role="note">{reportNotice}</p> : null}
         </section>
       ) : null}
     </main>

@@ -423,6 +423,35 @@ try {
   assert.ok(!quickResultText.includes("完整通过") && !quickResultText.includes("完整回归通过"), quickResultText);
   await clickText("重新绑定原件");
   await driver.wait(async () => (await textOf(".case-library")).includes("原件已绑定"), 10000);
+
+  // D6-12: 历史报告与导出确认（默认遮盖、冲突不覆盖、换目录两份可读、缺制品定位且不可复跑）
+  await clickText("历史报告与导出");
+  await driver.wait(async () => (await textOf(".report-center")).includes("默认导出仅包含脱敏"), 15000);
+  assert.match(await textOf(".report-masked"), /敏感业务键/);
+  await clickText("导出离线报告");
+  await driver.wait(async () => (await textOf(".exported-reports")).includes("exports/export_a/s1_report"), 15000);
+  await clickText("导出离线报告");
+  await driver.wait(async () => (await textOf('[role="alert"]')).includes("拒绝覆盖"), 10000);
+  await driver.executeScript(`
+    const input = document.querySelector(".report-export-bar input");
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+    setter.call(input, "export_b");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  `);
+  await clickText("导出离线报告");
+  await driver.wait(async () => (await textOf(".exported-reports")).includes("exports/export_b/s1_report"), 15000);
+  await driver.executeScript("document.querySelectorAll('.exported-reports button')[0]?.click()");
+  await driver.wait(async () => (await textOf(".local-report-summary")).includes("exports/export_a") && (await textOf(".local-report-summary")).includes("HTML 可读"), 10000);
+  await driver.executeScript("document.querySelectorAll('.exported-reports button')[1]?.click()");
+  await driver.wait(async () => (await textOf(".local-report-summary")).includes("exports/export_b") && (await textOf(".local-report-summary")).includes("HTML 可读"), 10000);
+  await clickText("模拟差异制品缺失");
+  await driver.wait(async () => (await textOf(".report-missing")).includes("缺失差异库制品"), 10000);
+  assert.match(await textOf(".report-replay"), /不可复跑/);
+  await driver.executeScript("document.querySelector('.report-center').scrollIntoView({block:'start'})");
+  const reportPng = Buffer.from(await driver.takeScreenshot(), "base64");
+  writeFileSync(resolve(out, "window.png"), reportPng);
+  writeFileSync(resolve(out, "D6-12.png"), reportPng);
+  console.log("WebView2", reportPng.readUInt32BE(16), reportPng.readUInt32BE(20));
   } catch (err) {
     const body = await driver.findElement(By.css("main")).getText().catch(() => "");
     throw new Error(`${err instanceof Error ? err.message : err}\n${body}`);

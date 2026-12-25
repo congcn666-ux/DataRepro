@@ -7,6 +7,7 @@ mod inspect;
 mod progress;
 mod project;
 mod reduce_progress;
+mod report_export;
 mod run_center;
 use tauri::Manager;
 

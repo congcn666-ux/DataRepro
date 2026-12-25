@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　[D6-11](docs/tasks/records/D6-11.md) 已完成本地等价全项验收（远端 Actions 因账号额度未启动）并合入 PR #45，从 main 开始 [D6-12](docs/tasks/D6.md#d6-12)。
+**下一步**　[D6-12](docs/tasks/records/D6-12.md) 已完成本地等价全项验收并合入 PR #46，从 main 开始 [D6-13](docs/tasks/D6.md#d6-13)。
 
 ## 换模型先核对
 
