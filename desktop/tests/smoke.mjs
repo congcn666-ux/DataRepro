@@ -378,6 +378,51 @@ try {
   await driver.wait(async () => /已选 [1-9]/.test(await textOf(".diff-workbench")), 10000);
   await clickText("启动重放");
   await driver.wait(async () => (await textOf('[role="alert"]')).includes("歧义"), 10000);
+
+  // D6-11: 案例库与修复对照（保存已复验案例 -> B / 全修复 C / 局部修复 C -> 缺原件快速验证与重绑）
+  await clickText("试用案例与修复");
+  await driver.wait(async () => (await textOf(".case-library")).includes("保存已复验案例"), 20000);
+  await clickText("保存已复验案例");
+  await driver.wait(async () => {
+    const alert = await textOf('[role="alert"]');
+    if (alert) throw new Error(alert);
+    return (await textOf(".case-library")).includes("已保存已复验案例 s1_case");
+  }, 30000);
+  const pickCandidate = async (value) => {
+    await driver.executeScript(`
+      const select = document.querySelectorAll(".case-verify-bar select")[1];
+      if (!select) throw new Error("missing candidate select");
+      select.value = arguments[0];
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    `, value);
+  };
+  await pickCandidate("defect_b");
+  await clickText("完整修复验证");
+  await driver.wait(async () => (await textOf(".verify-combined")).includes("原问题仍在"), 30000);
+
+  await pickCandidate("partial_c");
+  await clickText("完整修复验证");
+  await driver.wait(async () => (await textOf(".verify-combined")).includes("全量发现新错误"), 30000);
+  assert.match(await textOf(".verify-quick"), /快速通过/);
+  assert.match(await textOf(".verify-other-diffs"), /其他差异：[1-9]/);
+  await driver.executeScript("document.querySelector('.case-library').scrollIntoView({block:'start'})");
+  const casePng = Buffer.from(await driver.takeScreenshot(), "base64");
+  writeFileSync(resolve(out, "window.png"), casePng);
+  writeFileSync(resolve(out, "D6-11.png"), casePng);
+  console.log("WebView2", casePng.readUInt32BE(16), casePng.readUInt32BE(20));
+
+  await pickCandidate("fixed_c");
+  await clickText("完整修复验证");
+  await driver.wait(async () => (await textOf(".verify-combined")).includes("完整回归通过"), 30000);
+
+  await clickText("模拟原件缺失");
+  await driver.wait(async () => (await textOf(".case-library")).includes("重新绑定原件"), 10000);
+  await clickText("精简快速验证");
+  await driver.wait(async () => (await textOf(".verify-combined")).includes("快速通过（全量未运行）"), 30000);
+  const quickResultText = await textOf(".case-verify-result");
+  assert.ok(!quickResultText.includes("完整通过") && !quickResultText.includes("完整回归通过"), quickResultText);
+  await clickText("重新绑定原件");
+  await driver.wait(async () => (await textOf(".case-library")).includes("原件已绑定"), 10000);
   } catch (err) {
     const body = await driver.findElement(By.css("main")).getText().catch(() => "");
     throw new Error(`${err instanceof Error ? err.message : err}\n${body}`);

@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d6-11-case-verify` 完成 [D6-11](docs/tasks/records/D6-11.md) 前端案例库与修复对照页面、Vitest 及置底 WebView2 窗口验证（Rust 后端已通过）。
+**下一步**　在 `feat/d6-11-case-verify` 创建 PR 并等待远端检查通过后，更新 [D6-11](docs/tasks/records/D6-11.md) 与总清单、合入 main 并开始 [D6-12](docs/tasks/D6.md#d6-12)。
 
 ## 换模型先核对
 
