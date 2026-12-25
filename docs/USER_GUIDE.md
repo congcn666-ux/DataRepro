@@ -32,6 +32,7 @@
 ### 2.3 自动约简进度与候选明细
 
 - 冻结目标后配置候选次数预算（默认 200）与总时间预算（默认 600000 ms）启动约简。
+- 命令行支持 `--strategy chunk`（默认）、`rowwise` 以及可选实验 `prescreen_chunk`（显式启用按受影响键预筛；预筛后先完整判定，遇到未命中或未知时自动回退全表以防跨行/跨键累计遗漏，详见 [D4-13](tasks/records/D4-13.md)）。
 - 进度页严格以**实际判定序号**为横轴、**单调非增的最佳保留行数**为纵轴绘制曲线，单列**试验、缓存、复验、清理**四种耗时与未知次数，**不虚构完成百分比**。
 - 可按全部 / 命中 / 未命中 / 未知筛选候选，展开查看删去区间与判定依据；仅允许从已登记制品打开样本预览。
 - 仅当搜索结束且通过逐行复检与双轮磁盘独立重放后，才会标注“已独立复验 · 逐行最小且双轮稳定复现”；预算耗尽或超时仅标为“部分完成 · 未独立复验”。
@@ -48,14 +49,24 @@
 - 同目录同名导出触发冲突保护并拒绝覆盖已有报告；换目录重导后多份离线报告均可独立打开核对。
 - 历史运行若底层制品（原件或差异库）缺失，报告页会定位缺失项并明确标注**“不可复跑”**。
 
-### 2.6 独立 CLI 常用命令
+### 2.6 脱敏副本预览与独立导出（M4 可选分享增强）
+
+- **依赖保护**：自动分析比较契约（业务键、规则断言、允许变化）、冻结目标与模板依赖，将列分为**可替换**、**受保护**与**未知列**；选择业务键、目标字段、规则间接依赖或未知列均会被拒绝并解释影响。
+- **一致替换与纯数据重建**：使用仅存活于本次内存的样本专用映射保持重复关系、空值与日期/数值格式，重建纯数据 CSV 或剥离作者/标题等元信息的纯值 XLSX；映射表永不随包导出，发布前自动扫描阻断任何映射表或选定原文残留。
+- **两轮独立复验**：在两份全新隔离工作区按原冻结配置重放两轮，仅两轮稳定命中且差异签名一致才标为“可重放有效副本”；替换后不再复现、超时或第二轮漂移均标为“不可用副本”且禁止作为有效副本附带导出，原样本始终保持不变。
+- **风险与退化**：导出前展示未替换列与剩余敏感类别，默认禁止任何网络外发且绝不宣称副本已完全匿名；可在桌面界面或 CLI（`--disable-share-extension`）关闭分享增强扩展，自动退化回不含样本与原值的 V1 默认脱敏摘要。
+
+### 2.7 独立 CLI 常用命令
 
 ```powershell
 datarepro-cli-x64.exe version --json
 datarepro-cli-x64.exe project init --dir <项目目录> --name <项目名> --mode dual --json
 datarepro-cli-x64.exe adapter register --alias <别名> --executable <程序> --build-id <构建号> --format csv --supports-reset --supports-trace --json
 datarepro-cli-x64.exe compare --project <项目目录> --input <输入> --seed <种子> --left-adapter <左引用JSON> --right-adapter <右引用JSON> --contract <规则JSON> --json
+datarepro-cli-x64.exe reduce --project <项目目录> --run-id <运行ID> --input <输入> --seed <种子> --left-adapter <左引用JSON> --right-adapter <右引用JSON> --strategy prescreen_chunk --json
 datarepro-cli-x64.exe report --project <项目目录> --run-id <运行ID> --out-dir <导出目录> --format both --json
+datarepro-cli-x64.exe sanitize preview --project <项目目录> --run-id <运行ID> --sample <样本> --columns product_name --json
+datarepro-cli-x64.exe sanitize export --project <项目目录> --run-id <运行ID> --sample <样本> --seed <种子> --left-adapter <左引用JSON> --right-adapter <右引用JSON> --columns product_name --out-dir <导出目录> --include-sample --json
 datarepro-cli-x64.exe verify --project <项目目录> --pack <案例目录> --scope full --baseline-adapter <A引用> --candidate-adapter <C引用> --original <原件> --report-dir <报告目录> --json
 ```
 
@@ -73,7 +84,7 @@ CLI 退出码契约：`0` 完整通过 / 无未批准差异；`1` 发现未批�
 - **真实外部导入器试点未执行（阻塞）**：[D5-08 / E13](tasks/records/D5-08.md) 尚缺授权外部导入器与维护者独立复跑证据，当前全部实测基于内置 Rust/Python/Java 受控样例适配器。
 - **外部真实新用户交互试用未执行（阻塞）**：[D6-14](tasks/records/D6-14.md) 已完成 1280×720 与 125% 缩放、键盘焦点、错误自动定位与长货号复制技术验收，但尚缺未读设计的真实新用户首份报告耗时与误解记录。
 - **裸机 WebView2 首次安装未实测**：已在清空开发工具 PATH 与中文路径下实测 NSIS 安装、升级与卸载，但未在未预装 WebView2 Runtime 的全新裸机/虚拟机上单独验证 `offlineInstaller` 首次安装过程。
-- **未启用可选扩展**：按受影响键预筛与回退实验（`D4-13` / `E07`）与样本脱敏替换分享增强（`D7` / `M4` / `E14`）默认未启用。
+- **可选扩展说明**：按受影响键预筛与回退策略（`D4-13` / `E07`）需显式传 `--strategy prescreen_chunk` 启用；样本脱敏替换与分享增强（`D7` / `M4` / `E14`）支持在桌面端或 CLI 通过开关禁用并退化为 V1 无样本摘要。
 - **输入格式限制**：XLSX 仅支持纯值工作表，含公式、外链、宏或合并异常的工作簿会在预检阶段阻断并给出坐标。
 
 ## 5. 回退说明
