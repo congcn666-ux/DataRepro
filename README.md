@@ -7,7 +7,7 @@
 English | [简体中文](README.zh-CN.md)
 
 [![Release](https://img.shields.io/github/v/release/congcn666-ux/DataRepro?include_prereleases&style=flat-square&color=1D4ED8)](https://github.com/congcn666-ux/DataRepro/releases)
-[![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-047857?style=flat-square)](LICENSE-MIT)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-B91C1C?style=flat-square)](LICENSE)
 [![Platform: Windows x64](https://img.shields.io/badge/Platform-Windows%20x64-0F172A?style=flat-square)](#installation--deployment)
 [![Rust](https://img.shields.io/badge/Rust-1.80%2B-B45309?style=flat-square)](Cargo.toml)
 [![Tauri 2](https://img.shields.io/badge/Desktop-Tauri%202%20%2B%20React-0369A1?style=flat-square)](desktop/package.json)
@@ -183,9 +183,6 @@ Contributions, bug reports, and adapter examples are welcome! Please see [CONTRI
 
 ## License
 
-Dual-licensed under either:
+Licensed under the **MIT + NO CLAUDE License (MITNC-1.0)** ([LICENSE](LICENSE), `SPDX-License-Identifier: LicenseRef-MITNC-1.0`) — a **source-available** license (not OSI-certified open source) that grants MIT-equivalent rights to use, copy, modify, merge, publish, distribute, sublicense, and sell the work to everyone **except** Anthropic, PBC, its affiliates, crawlers, and model training/evaluation pipelines, with an express reservation of text and data mining rights (including EU Directive 2019/790 Art. 4(3)).
 
-- **MIT License** ([LICENSE-MIT](LICENSE-MIT))
-- **Apache License, Version 2.0** ([LICENSE-APACHE](LICENSE-APACHE))
-
-at your option. Third-party component notices are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Third-party component notices remain under their respective original licenses and are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

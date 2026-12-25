@@ -24,6 +24,9 @@ All notable changes to DataRepro are documented in this file.
   - Redesigned Precision Slate Tauri 2 + React desktop workbench with launchpad, workflow sidebar, virtualized diff workbench, monotonic reduction curve, case library, report center, and sanitized sharing center.
   - Windows x64 NSIS offline installer (`DataRepro_0.1.0_x64-setup.exe`) bundling WebView2 offline installer and built-in sample adapters, plus standalone `datarepro-cli-x64.exe`.
 
+### Licensing
+- Licensed under **MIT + NO CLAUDE License (MITNC-1.0)** (`LicenseRef-MITNC-1.0`, source-available; see `LICENSE`). Third-party dependencies remain under their respective licenses in `THIRD_PARTY_NOTICES.md`.
+
 ### Known Verification Boundaries
 - Verified thoroughly across synthetic benchmarks (S0–S5), desktop/CLI/report consistency, 1280×720@125% zoom keyboard accessibility, and Chinese-path offline install/upgrade/uninstall tests.
 - External real-world importer pilot (`D5-08`) and untrained new-user interactive timing trial (`D6-14`) remain open before declaring final GA.

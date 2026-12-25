@@ -1,6 +1,6 @@
 # 第三方组件与许可声明（Third-Party Notices）
 
-DataRepro 采用 MIT OR Apache-2.0 双许可发布。本安装包及独立命令行分发包包含或链接以下第三方开源与运行时组件：
+DataRepro 本身采用 **MIT + NO CLAUDE License（MITNC-1.0）**（`SPDX-License-Identifier: LicenseRef-MITNC-1.0`，源码可用许可证，非 OSI 开源，详见根目录 `LICENSE`）发布；第三方依赖组件仍遵循其各自原有开源或运行时许可协议。本安装包及独立命令行分发包包含或链接以下第三方开源与运行时组件：
 
 | 组件 | 用途 | 许可证 | 来源 |
 |---|---|---|---|
