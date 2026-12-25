@@ -72,6 +72,7 @@ pub struct Bridge {
     pub(crate) jobs_active: bool,
     pub(crate) workbench: crate::diff_workbench::WorkbenchState,
     pub(crate) reduce: crate::reduce_progress::ReduceRuntime,
+    pub(crate) cases: crate::case_library::CaseLibraryState,
 }
 
 impl Bridge {
@@ -95,6 +96,7 @@ impl Bridge {
             jobs_active: false,
             workbench: crate::diff_workbench::WorkbenchState::default(),
             reduce: crate::reduce_progress::ReduceRuntime::default(),
+            cases: crate::case_library::CaseLibraryState::default(),
         }
     }
     pub fn register_dir(&mut self, path: std::path::PathBuf) -> Result<String, String> {
@@ -470,6 +472,18 @@ impl Bridge {
                     crate::reduce_progress::handle(self, req.operation.as_str(), &req.params)?;
                 let mut response =
                     CommandEnvelope::ok(req.operation.clone(), "已处理约简进度请求", &data);
+                response.request_id.clone_from(&req.request_id);
+                Ok(response)
+            }
+            "start_case_trial"
+            | "load_case_library"
+            | "save_verified_case"
+            | "bind_case_original"
+            | "register_case_candidate"
+            | "verify_case" => {
+                let data = crate::case_library::handle(self, req.operation.as_str(), &req.params)?;
+                let mut response =
+                    CommandEnvelope::ok(req.operation.clone(), "已处理案例与修复验证请求", &data);
                 response.request_id.clone_from(&req.request_id);
                 Ok(response)
             }
