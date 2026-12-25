@@ -1,6 +1,6 @@
 # DataRepro · 接手现场
 
-**下一步**　在 `feat/d6-09-reduce-progress` 完成 [D6-09](docs/tasks/records/D6-09.md) 前端约简进度曲线、候选筛选明细、Vitest 及窗口验证（Rust 后端 29 项测试与 Clippy 已通过）。
+**下一步**　在 `feat/d6-09-reduce-progress` 创建 PR 并等待远端检查通过后，更新 [D6-09](docs/tasks/records/D6-09.md) 与总清单、合入 main 并开始 [D6-10](docs/tasks/D6.md#d6-10)。
 
 ## 换模型先核对
 

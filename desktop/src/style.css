@@ -113,3 +113,34 @@ button:disabled { opacity: 0.6; }
   box-sizing: border-box;
 }
 .diff-preview, .diff-evidence { margin-top: 0.75rem; }
+.reduce-progress {
+  width: min(42rem, 100%);
+  margin-top: 1.75rem;
+  text-align: left;
+}
+.reduce-progress h2 { font-size: 1.1rem; margin: 0 0 0.75rem; }
+.reduce-progress h3 { font-size: 0.95rem; margin: 0.75rem 0 0.4rem; }
+.reduce-progress p { margin: 0.35rem 0; }
+.reduce-budget-bar { margin-top: 0.75rem; }
+.reduce-budget-bar input { width: 6rem; }
+.reduce-curve svg {
+  display: block;
+  border: 1px solid #c5d0de;
+  background: #fff;
+  margin: 0.4rem 0;
+}
+.reduce-candidates { list-style: none; padding: 0; margin: 0.75rem 0; }
+.reduce-candidates li { margin: 0.4rem 0; }
+.candidate-detail {
+  margin: 0.35rem 0 0.5rem 0.75rem;
+  padding: 0.45rem 0.65rem;
+  border-left: 3px solid #1d5fa7;
+  background: #fff;
+}
+.reduce-sample pre {
+  background: #fff;
+  border: 1px solid #c5d0de;
+  padding: 0.5rem;
+  overflow: auto;
+  max-height: 10rem;
+}

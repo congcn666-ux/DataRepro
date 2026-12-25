@@ -491,3 +491,170 @@ it("快照模式启动重放会被拒绝", async () => {
   expect(host.querySelector('[role="alert"]')?.textContent).toContain("快照模式不能启动重放");
   act(() => root.unmount());
 });
+
+it("约简进度展示曲线、候选筛选展开、超时部分完成且不虚构百分比", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  vi.mocked(dispatch).mockImplementation(async (operation) => {
+    if (operation === "start_diff_trial")
+      return { project_id: "prj_red", name: "差异试用", mode: "dual_import" };
+    if (operation === "query_history") return [];
+    if (operation === "load_rule_editor") return ruleEditor();
+    if (operation === "load_run_center") {
+      return {
+        mode: "dual_import",
+        left: { alias: "sample-a", revision: 1, fingerprint: "sha256:aaa", supports_reset: true, reusable: true },
+        right: { alias: "sample-b", revision: 1, fingerprint: "sha256:bbb", supports_reset: true, reusable: true },
+        seed_digest: "sha256:seed",
+        duration_ms: 10,
+        recycle: "子进程已回收",
+        hide_fake_diffs: false,
+        run: { status: "completed", show_diffs: true, total_diff_items: 2 },
+      };
+    }
+    if (operation === "load_diff_workbench") {
+      return {
+        run_id: "run_s1",
+        mode: "dual_import",
+        page_size: 2,
+        total_matched: 2,
+        has_more: false,
+        items: [{ diff_id: "d1", kind: "missing", kind_label: "缺失", key: "00123", left_label: "x", right_label: "无记录", selected: true }],
+        selected_ids: ["d1"],
+        selected_count: 1,
+        hidden_count: 0,
+        replay_allowed: true,
+        snapshot_blocks_replay: false,
+      };
+    }
+    if (operation === "start_reduce") return { run_id: "run_red_1" };
+    if (operation === "load_reduce_progress") {
+      return {
+        run_id: "run_red_1",
+        parent_run_id: "run_s1",
+        status: "partial",
+        status_label: "部分完成 · 总时间预算耗尽",
+        stop_reason: "time_exhausted",
+        original_rows: 1000,
+        best_rows_count: 500,
+        best_rows: [44, 799],
+        judgments: 3,
+        hits: 1,
+        misses: 1,
+        unknowns: 1,
+        cache_enabled: true,
+        cache_hits: 1,
+        process_launches: 4,
+        max_candidates: 50,
+        used_candidates: 3,
+        remaining_candidates: 47,
+        total_budget_ms: 100,
+        elapsed_ms: 105,
+        remaining_ms: 0,
+        side_timeout_ms: 30000,
+        timings_ms: { trial_ms: 80, cache_ms: 2, verify_ms: 0, cleanup_ms: 5, total_ms: 105 },
+        independently_rechecked: false,
+        row_minimal: false,
+        stability: null,
+        verified_label: "未独立复验（仅最后命中检查点，不宣称逐行最小）",
+        can_continue: true,
+        cancel_requested: false,
+        recycle_status: "子进程已回收 · 已保留最后命中检查点",
+        sample_artifact_id: "sample_1",
+        sample_digest: "sha256:abc",
+        last_seq: 4,
+        terminal: true,
+        curve: [
+          { seq: 2, judgment_index: 1, best_rows: 500 },
+          { seq: 2, judgment_index: 1, best_rows: 500 },
+          { seq: 3, judgment_index: 2, best_rows: 800 },
+          { seq: 4, judgment_index: 3, best_rows: 500 },
+        ],
+        candidates: [
+          {
+            seq: 2,
+            judgment_index: 1,
+            row_count: 500,
+            removed_ranges: ["第 501-1000 行"],
+            verdict: "hit",
+            verdict_label: "命中",
+            accepted: true,
+            reason: "命中冻结组合目标",
+            cost_ms: 40,
+            from_cache: false,
+            best_rows_after: 500,
+          },
+          {
+            seq: 3,
+            judgment_index: 2,
+            row_count: 800,
+            removed_ranges: ["第 801-1000 行"],
+            verdict: "miss",
+            verdict_label: "未命中",
+            accepted: false,
+            reason: "复用同作用域候选缓存判定",
+            cost_ms: 2,
+            from_cache: true,
+            best_rows_after: 800,
+          },
+          {
+            seq: 4,
+            judgment_index: 3,
+            row_count: 250,
+            removed_ranges: ["第 251-500 行"],
+            verdict: "unknown",
+            verdict_label: "未知",
+            accepted: false,
+            reason: "单侧导入超时记未知",
+            cost_ms: 40,
+            from_cache: false,
+            best_rows_after: 500,
+          },
+        ],
+      };
+    }
+    if (operation === "open_reduce_sample") {
+      return {
+        artifact_id: "sample_1",
+        file_name: "checkpoint_best.csv",
+        digest: "sha256:abc",
+        line_count: 3,
+        data_row_count: 2,
+        preview_lines: ["sku,amount", "00123,10", "123,20"],
+      };
+    }
+    throw new Error(operation);
+  });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  act(() => root.render(<App />));
+  const trial = [...host.querySelectorAll("button")].find(button => button.textContent === "试用差异");
+  await act(async () => { trial?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  const openDiff = [...host.querySelectorAll("button")].find(button => button.textContent === "打开差异工作台");
+  await act(async () => { openDiff?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  const startReduce = [...host.querySelectorAll("button")].find(button => button.textContent === "开始约简");
+  await act(async () => { startReduce?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  const panel = host.querySelector(".reduce-progress");
+  expect(panel?.textContent).toContain("部分完成 · 总时间预算耗尽");
+  expect(panel?.textContent).toContain("未独立复验");
+  expect(panel?.textContent).toContain("未知 1");
+  expect(panel?.textContent).toContain("试验 80 ms · 缓存 2 ms · 复验 0 ms · 清理 5 ms");
+  expect(panel?.textContent).not.toContain("%");
+  const points = [...host.querySelectorAll(".reduce-curve circle")];
+  expect(points).toHaveLength(3);
+  expect(points.map(el => el.getAttribute("data-best"))).toEqual(["500", "500", "500"]);
+  const filterSelect = host.querySelector(".reduce-candidate-filters select") as HTMLSelectElement;
+  await act(async () => {
+    filterSelect.value = "unknown";
+    filterSelect.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  const candidateButtons = [...host.querySelectorAll(".reduce-candidates button")];
+  expect(candidateButtons).toHaveLength(1);
+  expect(candidateButtons[0].textContent).toContain("未知");
+  await act(async () => { candidateButtons[0].dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  expect(host.querySelector(".candidate-detail")?.textContent).toContain("第 251-500 行");
+  expect(host.querySelector(".candidate-detail")?.textContent).toContain("单侧导入超时记未知");
+  const openSample = [...host.querySelectorAll("button")].find(button => button.textContent === "查看已登记样本");
+  await act(async () => { openSample?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  expect(host.querySelector(".reduce-sample")?.textContent).toContain("checkpoint_best.csv");
+  act(() => root.unmount());
+});
